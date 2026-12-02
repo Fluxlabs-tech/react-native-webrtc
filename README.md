@@ -14,7 +14,7 @@ Upstream **155.0.1**, plus picture-in-picture for `RTCView` on Android. It start
 Install it under the upstream name, so imports and native project names do not change:
 
 ```sh
-yarn add react-native-webrtc@npm:@fluxlabs/react-native-webrtc@155.3.2
+yarn add react-native-webrtc@npm:@fluxlabs/react-native-webrtc@155.3.4
 ```
 
 ### Picture-in-picture
@@ -136,7 +136,7 @@ player.stop();
 
 It takes the stream as the server has it, whatever published it:
 
-- **Any codec** libwebrtc decodes, H.264 from an encoder included, in hardware on both platforms.
+- **Any codec** libwebrtc decodes, H.264 from an encoder included, in hardware on both platforms. On Android, when no hardware decoder is free, in software.
 - **Stereo** when the source is stereo; the playout path is stereo on both platforms.
 - **Audio, video or both**, as the server sends them.
 - **No keyframes on request**: a server cannot ask an RTMP encoder for one. Lost packets are recovered by resending, and the playout delay gives the resends time to arrive.
@@ -234,7 +234,7 @@ A host publishing RTMP, from OBS or a phone library, plays in a `WHEPClient` lik
 #### Limitations
 
 - **Android holds back only the video.** libwebrtc has no hook for delaying audio on Android, so with a playout delay the voice runs ahead of the picture for the first seconds of each session, until lip sync catches up at 80 ms a second. So at the top level, `playoutDelayMs` applies to iOS only. Set `livestream.android.playoutDelayMs` to accept the trade: at 500 ms, lip sync takes about 6 s, and on a network losing 5% of packets the picture freezes half as often (1.7% of the time rather than 3.4%).
-- **H.264 on Android hosts needs a Qualcomm or Exynos encoder.** libwebrtc 124 encodes H.264 in hardware only on those. On other chips, MediaTek among them, the host sends VP8 in software instead. Viewers decode H.264 in hardware on every chip.
+- **H.264 on Android hosts needs a Qualcomm or Exynos encoder.** libwebrtc 124 encodes H.264 in hardware only on those. On other chips, MediaTek among them, the host sends VP8 in software instead. Viewers decode H.264 in hardware on every chip, and in software when no hardware decoder is free.
 - **Two-way audio needs echo cancellation.** Livestream audio has none: with a host listening to a co-host on a loudspeaker, turn it off (`enabled: false`), or on Android use `audioSource: "voiceCommunication"`.
 - **Android has no leveller metering.** DynamicsProcessing exposes none, so `takeLevels()` returns `null` there.
 - **iOS only on Apple platforms.** tvOS and macOS keep libwebrtc's own audio device.
@@ -250,6 +250,16 @@ A host publishing RTMP, from OBS or a phone library, plays in a `WHEPClient` lik
 | `RECOMMENDED_RTC_CONFIGURATION` | `LIVESTREAM_VIEWER_CONFIGURATION`, which `WHEPClient` applies itself |
 
 Remove the package and its plugin: with both installed, the one that sets the audio device first wins. The Info.plist key is now `WebRTCLivestream`, and the meta-data prefix `com.fluxlabs.webrtc.livestream.`.
+
+### FAQ
+
+**On some Android phones the sound plays but the picture stays black.**
+
+Before 155.3.4, Android decoded H.264 in hardware only. A phone has only a few hardware video decoders, a budget one fewer, and a player that is paused but not released keeps its own: a video player on the screen the stream opened over, say. With none free the decoder could not start. The video arrived in full and nothing came out of the decoder, and each new connection failed the same way, while the audio, which decodes in software, played on.
+
+From 155.3.4 the platform's software H.264 decoder takes over when the hardware one cannot start, or fails keyframe after keyframe. It is made the same way as the hardware one (see [Weak and changing networks](#weak-and-changing-networks)), but it costs more battery, so release paused players before a stream plays rather than lean on it.
+
+To check a phone, read the stats: after a switch `inbound.video.decoder` ends in `(fallback from: …)`, and on 155.3.3 or earlier `framesReceived` rising while `framesDecoded` stays at 0 is this decoder that could not start. `adb logcat | grep SteadyAndroidVideoDecoder` shows why the hardware decoder refused.
 
 ### New Architecture
 

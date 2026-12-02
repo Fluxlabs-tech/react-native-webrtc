@@ -38,6 +38,8 @@ import org.webrtc.ThreadUtils.ThreadChecker;
  *   dropped: a burst of frames after a resend is shown instead of lost.
  * - The codec runs in low-latency mode where it has one (Android 11+): each frame comes out as
  *   soon as it is decoded.
+ * - A codec that fails before its first frame asks for the software fallback at once, rather
+ *   than failing keyframe after keyframe (see decodeFailed).
  *
  * Lives in org.webrtc for libwebrtc's package-private MediaCodec helpers.
  */
@@ -131,6 +133,9 @@ class SteadyAndroidVideoDecoder implements VideoDecoder, VideoSink {
   // after delivering the first frame.  Only accessed on the output thread while the decoder is
   // running.
   private boolean hasDecodedFirstFrame;
+  // Whether the codec has put out a frame since this decoder was made. Written on the output
+  // thread, read on the decoder thread by decodeFailed().
+  private volatile boolean hasOutputFrame;
   // Whether the decoder has seen a key frame.  The first frame must be a key frame.  Only accessed
   // on the decoder thread.
   private boolean keyFrameRequired;
@@ -218,7 +223,10 @@ class SteadyAndroidVideoDecoder implements VideoDecoder, VideoSink {
     try {
       codec = mediaCodecWrapperFactory.createByCodecName(codecName);
     } catch (IOException | IllegalArgumentException | IllegalStateException e) {
-      Logging.e(TAG, "Cannot create media decoder " + codecName);
+      Logging.e(TAG, "Cannot create media decoder " + codecName, e);
+      // As when the codec fails to start below: the software decoder takes over now, and nothing
+      // releases this one, so its surface would stay behind.
+      release();
       return VideoCodecStatus.FALLBACK_SOFTWARE;
     }
     try {
@@ -293,13 +301,13 @@ class SteadyAndroidVideoDecoder implements VideoDecoder, VideoSink {
       index = codec.dequeueInputBuffer(DEQUEUE_INPUT_TIMEOUT_US);
     } catch (IllegalStateException e) {
       Logging.e(TAG, "dequeueInputBuffer failed", e);
-      return VideoCodecStatus.ERROR;
+      return decodeFailed();
     }
     if (index < 0) {
       // Decoder is falling behind.  No input buffers available.
       // The decoder can't simply drop frames; it might lose a key frame.
       Logging.e(TAG, "decode() - no HW buffers available; decoder falling behind");
-      return VideoCodecStatus.ERROR;
+      return decodeFailed();
     }
 
     ByteBuffer buffer;
@@ -307,12 +315,12 @@ class SteadyAndroidVideoDecoder implements VideoDecoder, VideoSink {
       buffer = codec.getInputBuffer(index);
     } catch (IllegalStateException e) {
       Logging.e(TAG, "getInputBuffer with index=" + index + " failed", e);
-      return VideoCodecStatus.ERROR;
+      return decodeFailed();
     }
 
     if (buffer.capacity() < size) {
       Logging.e(TAG, "decode() - HW buffer too small");
-      return VideoCodecStatus.ERROR;
+      return decodeFailed();
     }
     buffer.put(frame.buffer);
 
@@ -326,12 +334,22 @@ class SteadyAndroidVideoDecoder implements VideoDecoder, VideoSink {
     } catch (IllegalStateException e) {
       Logging.e(TAG, "queueInputBuffer failed", e);
       frameInfos.pollLast();
-      return VideoCodecStatus.ERROR;
+      return decodeFailed();
     }
     if (keyFrameRequired) {
       keyFrameRequired = false;
     }
     return VideoCodecStatus.OK;
+  }
+
+  // A codec that fails before it has put out a single frame is not going to start: it took the
+  // stream and returned nothing, or broke. FALLBACK_SOFTWARE hands the stream at once to the
+  // software decoder that H264AndSoftwareVideoDecoderFactory pairs with this one. As ERROR, libwebrtc
+  // would switch only after four keyframes in a row failed, 6 s or more at a keyframe every 2 s,
+  // and a player that reconnects on a stall starts over before that. Without a paired decoder,
+  // libwebrtc treats the two the same. Once frames have come out, a failure is an ERROR as before.
+  private VideoCodecStatus decodeFailed() {
+    return hasOutputFrame ? VideoCodecStatus.ERROR : VideoCodecStatus.FALLBACK_SOFTWARE;
   }
 
   @Override
@@ -441,6 +459,7 @@ class SteadyAndroidVideoDecoder implements VideoDecoder, VideoSink {
       }
 
       hasDecodedFirstFrame = true;
+      hasOutputFrame = true;
 
       if (surfaceTextureHelper != null) {
         deliverTextureFrame(index, info, rotation, decodeTimeMs);

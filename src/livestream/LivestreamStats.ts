@@ -42,6 +42,12 @@ export type InboundVideoStats = {
     freezeSeconds: number;
     pauseCount: number;
     pauseSeconds: number;
+    /**
+     * Frames put together from packets, and frames the decoder put out. Frames received with none
+     * decoded is a decoder that cannot start, rather than a network too weak to complete a frame.
+     */
+    framesReceived: number;
+    framesDecoded: number;
     framesDropped: number;
     nackCount: number;
     pliCount: number;
@@ -370,6 +376,8 @@ function summarize(
             freezeSeconds: inboundVideo.totalFreezesDuration ?? 0,
             pauseCount: inboundVideo.pauseCount ?? 0,
             pauseSeconds: inboundVideo.totalPausesDuration ?? 0,
+            framesReceived: inboundVideo.framesReceived ?? 0,
+            framesDecoded: inboundVideo.framesDecoded ?? 0,
             framesDropped: inboundVideo.framesDropped ?? 0,
             nackCount: inboundVideo.nackCount ?? 0,
             pliCount: inboundVideo.pliCount ?? 0
