@@ -14,7 +14,7 @@ Upstream **155.0.2**, plus picture-in-picture for `RTCView` on Android. It start
 Install it under the upstream name, so imports and native project names do not change:
 
 ```sh
-yarn add react-native-webrtc@npm:@fluxlabs/react-native-webrtc@155.3.4
+yarn add react-native-webrtc@npm:@fluxlabs/react-native-webrtc@155.4.0
 ```
 
 ### Picture-in-picture
@@ -48,6 +48,37 @@ import { RTCView, isInPictureInPicture, isPictureInPictureSupported } from 'reac
 - `pictureInPictureKind="videoCall"` uses the video call's window instead, which has no controls: Apple meant it for a call. It takes the screen's shape, unless `pictureInPicturePreferredSize` gives one (only its shape counts: the system picks the size), and shows the view's children until the video has a frame.
 
 Android needs `android:supportsPictureInPicture="true"` on the activity, `configChanges` that include `screenSize|smallestScreenSize|screenLayout`, and compileSdk 36 (androidx.activity 1.13). While in PiP the activity is paused, and React Native does not run JS timers for a paused activity. iOS needs iOS 15 and the `audio` background mode. The Expo config plugin's `pictureInPicture` option sets both up.
+
+### A small picture inside the app
+
+```tsx
+<RTCView
+    streamURL={streamURL}
+    objectFit="cover"
+    style={StyleSheet.absoluteFill}
+    pictureFrame={{ x: 16, y: 120, width: 88, height: 120, cornerRadius: 14 }}
+/>
+```
+
+For a mini player, or a picture-in-picture that stays inside the app, `pictureFrame` has the view draw its picture in part of itself, and leave the rest clear.
+
+- The frame is in the view's own coordinates. The view keeps its size and its place: what is under it shows around the picture, and through its round corners.
+- `objectFit` fits the video to the frame. With `cover`, a frame of another shape than the view shows its own cut of the video: all of a 9:16 video's width in an 88 × 120 frame, where a full-screen view scaled down shows only the middle of what the screen showed.
+- `cornerRadius` rounds the video itself, on both platforms.
+- The frame can change on every frame of an animation, and nothing is laid out again. On Android the video's surface keeps its size: the view scales and moves it, as a transform does, and cuts the hole it shows through to the frame. With Reanimated:
+
+  ```tsx
+  const AnimatedRTCView = Animated.createAnimatedComponent(RTCView);
+  const animatedProps = useAnimatedProps(() => ({ pictureFrame: frame.value }));
+
+  <AnimatedRTCView streamURL={streamURL} animatedProps={animatedProps} />
+  ```
+
+- It works under a transform too: the frame is then the part of the unscaled view to show. An app that already shrinks the view with a scale can keep that for where the picture goes, and give it a frame for the picture's shape and corners.
+- Touches go to the view as before, over its whole size: give it `pointerEvents="none"` while the picture is small, and put the small picture's own buttons over the frame.
+- On Android, picture-in-picture takes the frame's shape.
+- Android needs `zOrder` 0, the default: a surface over the window is not cut by the view under it.
+- Unset, or with no width or height, the picture fills the view. A native build older than 155.4.0 ignores the prop, and fills the view.
 
 ### Muting
 
@@ -252,6 +283,14 @@ A host publishing RTMP, from OBS or a phone library, plays in a `WHEPClient` lik
 Remove the package and its plugin: with both installed, the one that sets the audio device first wins. The Info.plist key is now `WebRTCLivestream`, and the meta-data prefix `com.fluxlabs.webrtc.livestream.`.
 
 ### FAQ
+
+**A mini player made by scaling the view down has square corners, or the full-screen video turned blurry once they were rounded.**
+
+A view scaled down to a mini player still draws the picture it draws full screen, squeezed: its corners are the screen's, and a round clip around it has to be scaled along with it. On iOS, what a rounded view holds is drawn at that view's own size first. So a clip the size of the mini player, scaled up to carry the video when it is full screen, shows a 720 × 1280 video from a few hundred pixels: blurry full screen, sharp only when small.
+
+From 155.4.0, give the view a `pictureFrame` with a `cornerRadius` instead, and no clip: see [A small picture inside the app](#a-small-picture-inside-the-app). The view rounds the video itself, at whatever size it shows, and a small frame shows its own cut of the video.
+
+To check which the app has, read `version` in `node_modules/@fluxlabs/react-native-webrtc/package.json` of the build's commit: the prop needs a native build with 155.4.0 or later, and an older one fills the view as before.
 
 **On Android, a view given another stream shows the old video too, frames of the two in turn.**
 

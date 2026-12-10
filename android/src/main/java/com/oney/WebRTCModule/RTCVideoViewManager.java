@@ -87,6 +87,20 @@ public class RTCVideoViewManager
         view.setMuted(muted);
     }
 
+    /**
+     * Sets the part of a specific {@link WebRTCView} its picture is drawn in. For more details,
+     * refer to the documentation of the {@code pictureFrame} property of the JavaScript counterpart
+     * of {@code WebRTCView} i.e. {@code RTCView}.
+     *
+     * @param view The {@code WebRTCView} on which the frame is to be set.
+     * @param pictureFrame {@code {x, y, width, height, cornerRadius}}, or {@code null} for the
+     * whole view.
+     */
+    @Override
+    public void setPictureFrame(WebRTCView view, @Nullable ReadableMap pictureFrame) {
+        view.setPictureFrame(pictureFrame);
+    }
+
     @Override
     public void onDropViewInstance(WebRTCView view) {
         // The view's hold on its stream's audio ends with the view, and so does a window of its own.

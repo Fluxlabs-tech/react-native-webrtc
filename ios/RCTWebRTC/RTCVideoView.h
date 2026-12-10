@@ -69,6 +69,15 @@ typedef void (^RTCVideoViewEventBlock)(NSDictionary *body);
 @property(nonatomic) BOOL muted;
 
 /**
+ * The part of this view the picture is drawn in, in the view's coordinates, for a mini player or a
+ * picture-in-picture inside the app. CGRectNull, the default, is the whole view.
+ */
+@property(nonatomic, assign) CGRect pictureFrame;
+
+/** The radius of the picture's corners. Only with a pictureFrame. */
+@property(nonatomic, assign) CGFloat pictureCornerRadius;
+
+/**
  * The {@link RRTCVideoRenderer} which implements the actual rendering.
  */
 #if TARGET_OS_OSX

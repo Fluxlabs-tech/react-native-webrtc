@@ -102,6 +102,17 @@ using namespace facebook::react;
         _videoView.muted = newViewProps.muted;
     }
 
+    const auto &oldFrame = oldViewProps.pictureFrame;
+    const auto &newFrame = newViewProps.pictureFrame;
+    if (oldFrame.x != newFrame.x || oldFrame.y != newFrame.y || oldFrame.width != newFrame.width ||
+        oldFrame.height != newFrame.height || oldFrame.cornerRadius != newFrame.cornerRadius) {
+        // Unset, or with no size, is the whole view.
+        BOOL framed = newFrame.width > 0 && newFrame.height > 0;
+        _videoView.pictureCornerRadius = framed ? MAX(newFrame.cornerRadius, 0) : 0;
+        _videoView.pictureFrame =
+            framed ? CGRectMake(newFrame.x, newFrame.y, newFrame.width, newFrame.height) : CGRectNull;
+    }
+
     if (oldViewProps.streamURL != newViewProps.streamURL) {
         NSString *streamURL =
             newViewProps.streamURL.empty() ? nil : [NSString stringWithUTF8String:newViewProps.streamURL.c_str()];

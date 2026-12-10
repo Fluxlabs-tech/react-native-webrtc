@@ -18,7 +18,27 @@
 #import "WebRTCModule+RTCMediaStream.h"
 #import "WebRTCModule.h"
 
+/**
+ * Holds the video, and under it the layer picture-in-picture plays from, in the part of the view the
+ * picture is drawn in, and clips them to it.
+ */
+@interface RTCVideoPictureView : UIView
+@property(nonatomic, copy) void (^onMoveToWindow)(void);
+@end
+
+@implementation RTCVideoPictureView
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (self.onMoveToWindow) {
+        self.onMoveToWindow();
+    }
+}
+
+@end
+
 @implementation RTCVideoView {
+    RTCVideoPictureView *_pictureView;
     NSString *_streamURL;
     /** The picture-in-picture window has the video paused, so the stream's remote audio is silent. */
     BOOL _pictureInPicturePaused;
@@ -52,7 +72,13 @@
             });
         }
     }
+}
 
+/**
+ * Picture-in-picture starts from the picture's view: told from there, where its window is already
+ * the new one.
+ */
+- (void)pictureViewDidMoveToWindow {
     if (@available(iOS 15.0, *)) {
         [_pipController sourceViewDidMoveToWindow];
     }
@@ -102,7 +128,17 @@
         _objectFit = RTCVideoViewObjectFitCover;
         _autoStartPictureInPicture = YES;
         _autoStopPictureInPicture = YES;
-        [self addSubview:self.videoView];
+        _pictureFrame = CGRectNull;
+
+        _pictureView = [[RTCVideoPictureView alloc] initWithFrame:self.bounds];
+        // The video fills its view by covering it, past its edges.
+        _pictureView.clipsToBounds = YES;
+        __weak RTCVideoView *weakSelf = self;
+        _pictureView.onMoveToWindow = ^{
+            [weakSelf pictureViewDidMoveToWindow];
+        };
+        [self addSubview:_pictureView];
+        [_pictureView addSubview:self.videoView];
         self.videoView.delegate = self;
     }
 
@@ -117,13 +153,46 @@
     [super layoutSubviews];
 #endif
 
-    CGRect bounds = self.bounds;
-    self.videoView.frame = bounds;
+    [self layoutPicture];
 
     // Without a preferred size the video call's window follows the screen, which turns as the app
     // rotates.
     if (@available(iOS 15.0, *)) {
         _pipController.preferredSize = [self pictureInPictureSize];
+    }
+}
+
+/**
+ * Puts the picture in pictureFrame, or in the whole view without one. The video fits itself to the
+ * view it is in, so a frame of another shape shows its own cut of the video.
+ */
+- (void)layoutPicture {
+    CGRect frame = CGRectIsNull(_pictureFrame) ? self.bounds : _pictureFrame;
+    CGFloat cornerRadius =
+        CGRectIsNull(_pictureFrame) ? 0 : MIN(_pictureCornerRadius, MIN(frame.size.width, frame.size.height) / 2);
+
+    _pictureView.frame = frame;
+    if (_pictureView.layer.cornerRadius != cornerRadius) {
+        _pictureView.layer.cornerRadius = cornerRadius;
+    }
+
+    // Bounds and centre, not the frame: mirroring is a transform on the video's view.
+    CGRect bounds = _pictureView.bounds;
+    self.videoView.bounds = bounds;
+    self.videoView.center = CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
+}
+
+- (void)setPictureFrame:(CGRect)pictureFrame {
+    if (!CGRectEqualToRect(_pictureFrame, pictureFrame)) {
+        _pictureFrame = pictureFrame;
+        [self layoutPicture];
+    }
+}
+
+- (void)setPictureCornerRadius:(CGFloat)pictureCornerRadius {
+    if (_pictureCornerRadius != pictureCornerRadius) {
+        _pictureCornerRadius = pictureCornerRadius;
+        [self layoutPicture];
     }
 }
 
@@ -224,7 +293,8 @@
     }
 
     if (!_pipController) {
-        _pipController = [[PIPController alloc] initWithSourceView:self kind:_pictureInPictureKind];
+        // From the picture's view: the window opens out of the picture, wherever the view draws it.
+        _pipController = [[PIPController alloc] initWithSourceView:_pictureView kind:_pictureInPictureKind];
         _pipController.delegate = self;
         _pipController.mirror = _mirror;
         _pipController.objectFit = _objectFit;

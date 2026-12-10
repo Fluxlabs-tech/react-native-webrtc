@@ -140,6 +140,31 @@ interface RTCVideoViewBaseProps extends ViewProps {
    * Defaults to false.
    */
   floatingPictureInPicture?: boolean;
+  /**
+   * The part of the view the picture is drawn in, for a mini player or a picture-in-picture inside
+   * the app: `x`, `y`, `width` and `height` in the view's own coordinates, and `cornerRadius` for
+   * the picture's corners. The rest of the view is clear and shows what is under it.
+   *
+   * The view draws the small picture itself. objectFit fits the video to the frame: with 'cover'
+   * the frame shows its own cut of the video, not a cut of the picture the whole view shows. The
+   * corners are round on the video, on both platforms. Nothing is laid out again when the frame
+   * changes, and on Android the video's surface keeps its size, so the frame can change on every
+   * frame of an animation: with Reanimated, pass it through `useAnimatedProps`.
+   *
+   * Scaling the view down with a transform still works, and a frame works under one: the frame is
+   * then the part of the unscaled view to show.
+   *
+   * Android: needs zOrder 0, the default. Picture in Picture takes the frame's shape.
+   *
+   * Unset, or with no width or height, the picture fills the view.
+   */
+  pictureFrame?: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    cornerRadius?: number;
+  };
 }
 
 interface NativeVideoViewProps extends RTCVideoViewBaseProps {

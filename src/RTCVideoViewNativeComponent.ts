@@ -14,6 +14,14 @@ type PictureInPictureSize = Readonly<{
     height: Float;
 }>;
 
+type PictureFrame = Readonly<{
+    x: Float;
+    y: Float;
+    width: Float;
+    height: Float;
+    cornerRadius?: Float;
+}>;
+
 /**
  * The native video view, read by React Native's codegen. RTCView documents the props.
  */
@@ -29,6 +37,7 @@ export interface NativeProps extends ViewProps {
     pictureInPicturePreferredSize?: PictureInPictureSize;
     pictureInPictureKind?: WithDefault<'playback' | 'videoCall', 'playback'>;
     floatingPictureInPicture?: WithDefault<boolean, false>;
+    pictureFrame?: PictureFrame;
     onDimensionsChange?: DirectEventHandler<Readonly<{ width: Int32; height: Int32 }>>;
     onPictureInPictureChange?: DirectEventHandler<Readonly<{ isInPictureInPicture: boolean; dismissed: boolean }>>;
     onPictureInPicturePlayingChange?: DirectEventHandler<Readonly<{ playing: boolean }>>;
