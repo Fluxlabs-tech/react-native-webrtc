@@ -51,6 +51,9 @@ using namespace facebook::react;
     _videoView.onPictureInPicturePlayingChange = ^(NSDictionary *body) {
         [weakSelf emitPictureInPicturePlayingChange:body];
     };
+    _videoView.onPictureDragEnd = ^(NSDictionary *body) {
+        [weakSelf emitPictureDragEnd:body];
+    };
 
     self.contentView = _videoView;
 }
@@ -102,15 +105,40 @@ using namespace facebook::react;
         _videoView.muted = newViewProps.muted;
     }
 
+    // Children are mounted before the view's first props: one that came before the kind was
+    // known is the video call window's fallback after all.
+    if (_videoView.pictureInPictureKind == PIPControllerKindVideoCall) {
+        [_videoView movePictureOverlayViewsToFallback];
+    }
+
     const auto &oldFrame = oldViewProps.pictureFrame;
     const auto &newFrame = newViewProps.pictureFrame;
     if (oldFrame.x != newFrame.x || oldFrame.y != newFrame.y || oldFrame.width != newFrame.width ||
         oldFrame.height != newFrame.height || oldFrame.cornerRadius != newFrame.cornerRadius) {
-        // Unset, or with no size, is the whole view.
-        BOOL framed = newFrame.width > 0 && newFrame.height > 0;
-        _videoView.pictureCornerRadius = framed ? MAX(newFrame.cornerRadius, 0) : 0;
-        _videoView.pictureFrame =
-            framed ? CGRectMake(newFrame.x, newFrame.y, newFrame.width, newFrame.height) : CGRectNull;
+        // Unset, with no size, or with a number that is none (a layer refuses those), is the whole
+        // view. The duration and easing are how to get to this frame, so they count only when the
+        // frame changes.
+        BOOL framed = isfinite(newFrame.x) && isfinite(newFrame.y) && isfinite(newFrame.width) &&
+                      isfinite(newFrame.height) && newFrame.width > 0 && newFrame.height > 0;
+        NSString *easing =
+            newFrame.easing.empty() ? nil : [NSString stringWithUTF8String:newFrame.easing.c_str()];
+        [_videoView setPictureFrame:framed ? CGRectMake(newFrame.x, newFrame.y, newFrame.width, newFrame.height)
+                                           : CGRectNull
+                       cornerRadius:isfinite(newFrame.cornerRadius) ? newFrame.cornerRadius : 0
+                           duration:isfinite(newFrame.duration) ? newFrame.duration / 1000.0 : 0
+                             easing:easing];
+    }
+
+    const auto &oldDrag = oldViewProps.pictureDrag;
+    const auto &newDrag = newViewProps.pictureDrag;
+    if (oldDrag.x != newDrag.x || oldDrag.y != newDrag.y || oldDrag.width != newDrag.width ||
+        oldDrag.height != newDrag.height || oldDrag.snap != newDrag.snap) {
+        BOOL draggable = isfinite(newDrag.x) && isfinite(newDrag.y) && isfinite(newDrag.width) &&
+                         isfinite(newDrag.height) && newDrag.width > 0 && newDrag.height > 0;
+        _videoView.pictureDragSnap =
+            newDrag.snap.empty() ? nil : [NSString stringWithUTF8String:newDrag.snap.c_str()];
+        _videoView.pictureDragBounds =
+            draggable ? CGRectMake(newDrag.x, newDrag.y, newDrag.width, newDrag.height) : CGRectNull;
     }
 
     if (oldViewProps.streamURL != newViewProps.streamURL) {
@@ -122,10 +150,45 @@ using namespace facebook::react;
     [super updateProps:props oldProps:oldProps];
 }
 
-// Children are the fallback views the video call's picture-in-picture window shows (RTCPIPView's
-// iosPIP.fallbackView).
+// Children are drawn over the small picture a pictureFrame places: laid out by React where the
+// picture rests, and carried along when it moves. With the video call's picture-in-picture they
+// are the fallback views its window shows instead (RTCPIPView's iosPIP.fallbackView).
 - (void)mountChildComponentView:(UIView<RCTComponentViewProtocol> *)childComponentView index:(NSInteger)index {
-    [_videoView insertFallbackView:childComponentView];
+    if (_videoView.pictureInPictureKind == PIPControllerKindVideoCall) {
+        [_videoView insertFallbackView:childComponentView];
+    } else {
+        [_videoView insertPictureOverlayView:childComponentView atIndex:index];
+    }
+}
+
+// With the picture small, the view is clear beside the picture and the views over it: a touch
+// there is for what is under this view. Anywhere else the view's own rules hold (pointerEvents,
+// opacity, hidden), which is the superclass's to say.
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    if (!_videoView.pictureSmall || !hit) {
+        return hit;
+    }
+    BOOL beside = (hit == self || hit == _videoView) &&
+                  ![_videoView isPointOnPicture:[self convertPoint:point toView:_videoView]];
+    return beside ? nil : hit;
+}
+
+// A capture of this view with the picture small is the video view's, in the part of the capture
+// the video view takes up: see RTCVideoView.
+- (BOOL)drawViewHierarchyInRect:(CGRect)rect afterScreenUpdates:(BOOL)afterUpdates {
+    CGRect bounds = self.bounds;
+    if (!_videoView.pictureSmall || CGRectIsEmpty(bounds)) {
+        return [super drawViewHierarchyInRect:rect afterScreenUpdates:afterUpdates];
+    }
+    CGFloat scaleX = CGRectGetWidth(rect) / CGRectGetWidth(bounds);
+    CGFloat scaleY = CGRectGetHeight(rect) / CGRectGetHeight(bounds);
+    CGRect content = _videoView.frame;
+    CGRect part = CGRectMake(CGRectGetMinX(rect) + CGRectGetMinX(content) * scaleX,
+                             CGRectGetMinY(rect) + CGRectGetMinY(content) * scaleY,
+                             CGRectGetWidth(content) * scaleX,
+                             CGRectGetHeight(content) * scaleY);
+    return [_videoView drawViewHierarchyInRect:part afterScreenUpdates:afterUpdates];
 }
 
 - (void)unmountChildComponentView:(UIView<RCTComponentViewProtocol> *)childComponentView index:(NSInteger)index {
@@ -162,6 +225,19 @@ using namespace facebook::react;
     std::static_pointer_cast<const RTCVideoViewEventEmitter>(_eventEmitter)
         ->onPictureInPicturePlayingChange(
             RTCVideoViewEventEmitter::OnPictureInPicturePlayingChange{[body[@"playing"] boolValue]});
+}
+
+- (void)emitPictureDragEnd:(NSDictionary *)body {
+    if (!_eventEmitter) {
+        return;
+    }
+
+    std::static_pointer_cast<const RTCVideoViewEventEmitter>(_eventEmitter)
+        ->onPictureDragEnd(RTCVideoViewEventEmitter::OnPictureDragEnd{
+            [body[@"x"] doubleValue],
+            [body[@"y"] doubleValue],
+            [body[@"width"] doubleValue],
+            [body[@"height"] doubleValue]});
 }
 
 #pragma mark - Commands

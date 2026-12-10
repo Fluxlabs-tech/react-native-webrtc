@@ -69,13 +69,25 @@ typedef void (^RTCVideoViewEventBlock)(NSDictionary *body);
 @property(nonatomic) BOOL muted;
 
 /**
- * The part of this view the picture is drawn in, in the view's coordinates, for a mini player or a
- * picture-in-picture inside the app. CGRectNull, the default, is the whole view.
+ * The area the viewer may drag the picture in while a picture frame has it small, in the view's
+ * coordinates. CGRectNull, the default, is a picture that stays put.
  */
-@property(nonatomic, assign) CGRect pictureFrame;
+@property(nonatomic, assign) CGRect pictureDragBounds;
 
-/** The radius of the picture's corners. Only with a pictureFrame. */
-@property(nonatomic, assign) CGFloat pictureCornerRadius;
+/** Where a dragged picture settles: "sides" (the default), "corners" or "none". */
+@property(nonatomic, copy) NSString *pictureDragSnap;
+
+/** The picture came to rest after the viewer dragged it: x, y, width and height. */
+@property(nonatomic, copy) RTCVideoViewEventBlock onPictureDragEnd;
+
+/** Whether the picture is drawn in part of this view: then only the picture takes touches. */
+@property(nonatomic, readonly) BOOL pictureSmall;
+
+/** Whether a point of this view is on the picture, while the picture is small. */
+- (BOOL)isPointOnPicture:(CGPoint)point;
+
+/** Hands the views added by insertPictureOverlayView to picture-in-picture as its fallback views. */
+- (void)movePictureOverlayViewsToFallback;
 
 /**
  * The {@link RRTCVideoRenderer} which implements the actual rendering.
@@ -107,6 +119,20 @@ typedef void (^RTCVideoViewEventBlock)(NSDictionary *body);
  * Adds a view for picture-in-picture to show until the video has a frame.
  */
 - (void)insertFallbackView:(UIView *)view;
+
+/**
+ * Sets the part of this view the picture rests in, in the view's coordinates, for a mini player or
+ * a picture-in-picture inside the app. CGRectNull is the whole view, with no frame. With a
+ * duration the picture moves there from where it is; without one it is there at once. `easing` is
+ * "ease-in-out" (also for nil), "ease-in-out-cubic" or "linear".
+ */
+- (void)setPictureFrame:(CGRect)frame
+           cornerRadius:(CGFloat)cornerRadius
+               duration:(NSTimeInterval)duration
+                 easing:(NSString *)easing;
+
+/** Adds a view over the picture, which moves with it. */
+- (void)insertPictureOverlayView:(UIView *)view atIndex:(NSInteger)index;
 
 - (void)startPIPWithParams:(BOOL)shouldApplyParams API_AVAILABLE(ios(15.0));
 - (void)stopPIP API_AVAILABLE(ios(15.0));

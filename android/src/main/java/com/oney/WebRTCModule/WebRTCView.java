@@ -24,7 +24,10 @@ import androidx.core.view.ViewCompat;
 import com.facebook.react.bridge.Callback;
 import com.facebook.react.bridge.ReactContext;
 import com.facebook.react.bridge.ReadableMap;
+import com.facebook.react.touch.ReactHitSlopView;
 import com.facebook.react.uimanager.PixelUtil;
+import com.facebook.react.uimanager.PointerEvents;
+import com.facebook.react.uimanager.ReactPointerEventsView;
 import com.facebook.react.uimanager.UIManagerHelper;
 import com.facebook.react.uimanager.events.EventDispatcher;
 
@@ -42,7 +45,7 @@ import org.webrtc.VideoTrack;
 import java.util.List;
 import java.util.Objects;
 
-public class WebRTCView extends ViewGroup {
+public class WebRTCView extends ViewGroup implements ReactPointerEventsView {
     /**
      * The scaling type to be utilized by default.
      *
@@ -212,17 +215,41 @@ public class WebRTCView extends ViewGroup {
     private final PictureLayout pictureLayout;
 
     /**
-     * The {@code pictureFrame} prop: the part of this view the picture is drawn in, in pixels, or
+     * The {@code pictureFrame} prop: the part of this view the picture rests in, in pixels, or
      * {@code null} for all of it.
      */
     @Nullable
     private RectF pictureFrame;
 
-    /** The radius of the picture's corners, in pixels. Only with a {@link #pictureFrame}. */
+    /** The radius of the picture's corners at rest, in pixels. Only with a {@link #pictureFrame}. */
     private float pictureCornerRadius;
 
-    /** {@link #pictureFrame} as the clip has it: whole pixels. */
+    /**
+     * Where the picture is drawn now: {@link #pictureFrame}, or on its way there, or where the
+     * viewer dragged it. Only with a {@link #pictureFrame}.
+     */
+    private final RectF pictureNow = new RectF();
+
+    /** The radius of the picture's corners now. */
+    private float pictureRadiusNow;
+
+    /** {@link #pictureNow} as the clip has it: whole pixels. */
     private final Rect pictureClip = new Rect();
+
+    /** Moves the picture: to a new frame over a duration, and under the viewer's finger. */
+    private final PictureMotion pictureMotion = new PictureMotion(this);
+
+    /** Holds this view's React children, and carries them along with the picture. */
+    private final PictureOverlayLayout pictureOverlay;
+
+    /** How opaque the children are: they fade in as the picture arrives from full size. */
+    private float pictureOverlayAlpha = 1f;
+
+    /**
+     * Where React has laid the children out: the last picture frame smaller than this view. Empty
+     * until there is one.
+     */
+    private final RectF pictureOverlayFrame = new RectF();
 
     private final Runnable pictureFrameSettled = new Runnable() {
         @Override
@@ -256,11 +283,13 @@ public class WebRTCView extends ViewGroup {
         pictureLayout.setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(pictureClip, pictureCornerRadius);
+                outline.setRoundRect(pictureClip, pictureRadiusNow);
             }
         });
         pictureLayout.addView(surfaceViewRenderer);
         addView(pictureLayout);
+        pictureOverlay = new PictureOverlayLayout(context, pictureMotion);
+        addView(pictureOverlay);
         pictureInPicture =
                 new PictureInPictureController(this, surfaceViewRenderer, this::dispatchPictureInPictureChange);
         floatingPictureInPicture = new FloatingPictureInPicture(this, this::dispatchPictureInPictureChange);
@@ -356,6 +385,7 @@ public class WebRTCView extends ViewGroup {
             // window. Additionally, a memory leak was solved in a similar way
             // on iOS.
             removeCallbacks(pictureFrameSettled);
+            finishPictureMotion();
             pictureInPicture.onDetachedFromWindow();
             removeRendererFromVideoTrack();
         } finally {
@@ -423,6 +453,11 @@ public class WebRTCView extends ViewGroup {
      */
     private void layoutPicture(int width, int height) {
         pictureLayout.layout(0, 0, width, height);
+        if (pictureFrame != null && !pictureMotion.isMoving() && width > 0 && height > 0) {
+            // Whether a frame is this whole view is only known once the view has a size.
+            pictureOverlayAlpha = isWholeView(pictureNow) ? 0f : 1f;
+        }
+        layoutOverlay(width, height);
         if (!isRendererInline()) {
             // Picture-in-picture has it filling the window, which lays it out.
             return;
@@ -514,15 +549,14 @@ public class WebRTCView extends ViewGroup {
         if (!isRendererInline()) {
             return;
         }
-        RectF frame = pictureFrame;
-        int width = surfaceViewRenderer.getWidth();
-        int height = surfaceViewRenderer.getHeight();
-        if (frame == null || width == 0 || height == 0) {
+        if (pictureFrame == null) {
             resetRendererTransform();
             pictureLayout.setClipToOutline(false);
             pictureLayout.setClipBounds(null);
+            pictureLayout.setHitArea(null);
             return;
         }
+        RectF frame = pictureNow;
 
         int left = Math.round(frame.left);
         int top = Math.round(frame.top);
@@ -534,8 +568,13 @@ public class WebRTCView extends ViewGroup {
         pictureLayout.setClipToOutline(true);
         pictureLayout.invalidateOutline();
 
-        if (pictureClip.left <= 0 && pictureClip.top <= 0 && pictureClip.right >= getWidth()
-                && pictureClip.bottom >= getHeight()) {
+        boolean whole = isWholeView(frame);
+        // A touch beside a small picture is not on the picture.
+        pictureLayout.setHitArea(whole ? null : pictureClip);
+
+        int width = surfaceViewRenderer.getWidth();
+        int height = surfaceViewRenderer.getHeight();
+        if (whole || width == 0 || height == 0) {
             // The whole view: as laid out, pixel for pixel.
             resetRendererTransform();
             return;
@@ -554,6 +593,135 @@ public class WebRTCView extends ViewGroup {
                 frame.centerX() - (surfaceViewRenderer.getLeft() + surfaceViewRenderer.getRight()) / 2f);
         surfaceViewRenderer.setTranslationY(
                 frame.centerY() - (surfaceViewRenderer.getTop() + surfaceViewRenderer.getBottom()) / 2f);
+    }
+
+    /** Whether a frame covers this whole view, to the pixel. Not before the view has a size. */
+    private boolean isWholeView(RectF frame) {
+        return getWidth() > 0 && getHeight() > 0 && Math.round(frame.left) <= 0 && Math.round(frame.top) <= 0
+                && Math.round(frame.right) >= getWidth() && Math.round(frame.bottom) >= getHeight();
+    }
+
+    /**
+     * Lays {@link #pictureOverlay} out over this whole view, so this view's React children are
+     * where React laid them out, and notes the picture frame they were laid out for: the resting
+     * frame, while it is smaller than this view.
+     */
+    private void layoutOverlay(int width, int height) {
+        RectF frame = pictureFrame;
+        if (frame != null && width > 0 && height > 0 && !isWholeView(frame)) {
+            pictureOverlayFrame.set(frame);
+        }
+        pictureOverlay.layout(0, 0, width, height);
+        placeOverlay();
+    }
+
+    /**
+     * Carries the children along with the picture: moved and scaled by as much as the picture is
+     * away from the frame they were laid out for, and as opaque as it is near. At rest that is no
+     * move at all, and they are where React has them.
+     *
+     * Without a picture frame they are this view's children as they always were. With one they
+     * belong to the small picture: unseen until there is one, and while the picture is whole.
+     */
+    private void placeOverlay() {
+        RectF laidOut = pictureOverlayFrame;
+        if (pictureFrame == null || laidOut.isEmpty()) {
+            pictureOverlay.setTranslationX(0);
+            pictureOverlay.setTranslationY(0);
+            pictureOverlay.setScaleX(1);
+            pictureOverlay.setScaleY(1);
+            pictureOverlay.setAlpha(1f);
+            pictureOverlay.setVisibility(pictureFrame == null ? VISIBLE : INVISIBLE);
+            pictureOverlay.setPicture(null);
+            return;
+        }
+        // About the corner the children were laid out from, so that corner goes to the picture's.
+        pictureOverlay.setPivotX(laidOut.left);
+        pictureOverlay.setPivotY(laidOut.top);
+        pictureOverlay.setScaleX(pictureNow.width() / laidOut.width());
+        pictureOverlay.setScaleY(pictureNow.height() / laidOut.height());
+        pictureOverlay.setTranslationX(pictureNow.left - laidOut.left);
+        pictureOverlay.setTranslationY(pictureNow.top - laidOut.top);
+        pictureOverlay.setAlpha(pictureOverlayAlpha);
+        // Unseen, it takes no touches either.
+        pictureOverlay.setVisibility(pictureOverlayAlpha > 0 ? VISIBLE : INVISIBLE);
+        // In its own coordinates the picture is always where the children were laid out.
+        pictureOverlay.setPicture(laidOut);
+    }
+
+    /**
+     * Draws the picture in {@code frame} now. {@link PictureMotion} calls it for every step of a
+     * move; a frame that applies at once comes here too.
+     */
+    void drawPicture(RectF frame, float cornerRadius, float overlayAlpha) {
+        pictureNow.set(frame);
+        pictureRadiusNow = cornerRadius;
+        pictureOverlayAlpha = overlayAlpha;
+        placePicture();
+        placeOverlay();
+    }
+
+    RectF pictureNow() {
+        return pictureNow;
+    }
+
+    float pictureRadiusNow() {
+        return pictureRadiusNow;
+    }
+
+    /** Whether the picture is drawn in part of this view, where the viewer can take hold of it. */
+    boolean isPictureSmall() {
+        return pictureFrame != null && getWidth() > 0 && getHeight() > 0 && !isWholeView(pictureNow);
+    }
+
+    /** A move or a drag cut short ends where the picture rests. */
+    private void finishPictureMotion() {
+        boolean inHand = pictureMotion.isDragging();
+        pictureMotion.cancelDrag();
+        if ((inHand || pictureMotion.isMoving()) && pictureFrame != null) {
+            pictureMotion.stop();
+            drawPicture(pictureFrame, pictureCornerRadius, isWholeView(pictureFrame) ? 0f : 1f);
+        }
+    }
+
+    /**
+     * The picture arrived where it was going. Whether that is the whole view is told by where it
+     * is now (the view may have changed size on the way), and picture-in-picture takes its shape
+     * and place.
+     */
+    void onPictureMoveEnd() {
+        if (pictureFrame != null) {
+            pictureOverlayAlpha = isWholeView(pictureNow) ? 0f : 1f;
+            placeOverlay();
+        }
+        removeCallbacks(pictureFrameSettled);
+        post(pictureFrameSettled);
+    }
+
+    /** The viewer let go of the picture and it came to rest at {@code frame}. */
+    void onPictureDragEnd(RectF frame) {
+        ReactContext reactContext = (ReactContext) getContext();
+        EventDispatcher dispatcher = UIManagerHelper.getEventDispatcherForReactTag(reactContext, getId());
+        if (dispatcher == null) {
+            return;
+        }
+        dispatcher.dispatchEvent(new PictureDragEndEvent(UIManagerHelper.getSurfaceId(this), getId(),
+                PixelUtil.toDIPFromPixel(frame.left), PixelUtil.toDIPFromPixel(frame.top),
+                PixelUtil.toDIPFromPixel(frame.width()), PixelUtil.toDIPFromPixel(frame.height())));
+    }
+
+    /**
+     * With the picture small, only the picture and the children over it take touches: the rest of
+     * this view is clear, and what is under it gets them.
+     */
+    @Override
+    public PointerEvents getPointerEvents() {
+        return isPictureSmall() ? PointerEvents.BOX_NONE : PointerEvents.AUTO;
+    }
+
+    /** Where React's children of this view go. */
+    ViewGroup getChildrenHost() {
+        return pictureOverlay;
     }
 
     private void resetRendererTransform() {
@@ -937,13 +1105,16 @@ public class WebRTCView extends ViewGroup {
     }
 
     /**
-     * Sets the part of this view the picture is drawn in, as {@code {x, y, width, height,
-     * cornerRadius}} in density-independent pixels. {@code null}, or a frame with no size, draws
-     * it in the whole view.
+     * Sets the part of this view the picture rests in, as {@code {x, y, width, height,
+     * cornerRadius, duration, easing}}: density-independent pixels and milliseconds. {@code null},
+     * or a frame with no size, draws it in the whole view. With a duration the picture moves there
+     * from where it is by itself; without one it is there at once.
      */
     void setPictureFrame(@Nullable ReadableMap value) {
         RectF frame = null;
         float cornerRadius = 0;
+        long durationMs = 0;
+        String easing = null;
         if (value != null) {
             float width = PixelUtil.toPixelFromDIP(number(value, "width"));
             float height = PixelUtil.toPixelFromDIP(number(value, "height"));
@@ -953,29 +1124,99 @@ public class WebRTCView extends ViewGroup {
                 frame = new RectF(x, y, x + width, y + height);
                 float radius = PixelUtil.toPixelFromDIP(number(value, "cornerRadius"));
                 cornerRadius = Math.min(Math.max(0, radius), Math.min(width, height) / 2);
+                durationMs = Math.max(0, Math.round(number(value, "duration")));
+                easing = value.hasKey("easing") && !value.isNull("easing") ? value.getString("easing") : null;
             }
         }
         if (Objects.equals(frame, pictureFrame) && cornerRadius == pictureCornerRadius) {
+            // The same resting place: the picture stays where it is, dragged or on its way.
             return;
         }
+
+        boolean sized = getWidth() > 0 && getHeight() > 0;
+        // Where the move starts: where the picture is, or the whole view if it had no frame.
+        RectF from = pictureFrame != null ? new RectF(pictureNow) : new RectF(0, 0, getWidth(), getHeight());
+        float fromRadius = pictureFrame != null ? pictureRadiusNow : 0;
+        boolean fromWhole = pictureFrame == null || isWholeView(from);
+        // The children start as opaque as they are: a move caught on its way does not flash them.
+        float fromAlpha = fromWhole ? 0f : pictureOverlayAlpha;
 
         // With a frame the renderer is laid out for cover another way: see layoutPicture.
         boolean relayout = (frame == null) != (pictureFrame == null);
         pictureFrame = frame;
         pictureCornerRadius = cornerRadius;
+
+        if (frame == null) {
+            pictureMotion.stop();
+            pictureMotion.cancelDrag();
+            pictureOverlayAlpha = 1f;
+        } else {
+            boolean toWhole = isWholeView(frame);
+            boolean inHand = pictureMotion.isDragging() || pictureMotion.isSettling();
+            if (durationMs == 0 && inHand && !toWhole && sameSize(frame, pictureNow)) {
+                // In the viewer's hand, or just let go and settling: it stays its course, and
+                // rests where that ends. (The app's note of an earlier drag can arrive this late.)
+                pictureRadiusNow = cornerRadius;
+            } else if (durationMs > 0 && sized && isAttachedToWindow() && isRendererInline()) {
+                // Drawn where it starts first, for the layout below.
+                pictureNow.set(from);
+                pictureRadiusNow = fromRadius;
+                pictureOverlayAlpha = fromAlpha;
+                pictureMotion.animate(from, fromRadius, fromAlpha, frame, cornerRadius, toWhole, durationMs, easing);
+            } else {
+                pictureMotion.stop();
+                pictureMotion.cancelDrag();
+                pictureNow.set(frame);
+                pictureRadiusNow = cornerRadius;
+                pictureOverlayAlpha = toWhole ? 0f : 1f;
+            }
+        }
         if (relayout) {
             requestSurfaceViewRendererLayout();
-        } else {
-            placePicture();
         }
+        layoutOverlay(getWidth(), getHeight());
+        placePicture();
 
         // Picture-in-picture takes the picture's shape, once it holds still.
         removeCallbacks(pictureFrameSettled);
         postDelayed(pictureFrameSettled, PICTURE_FRAME_SETTLE_MS);
     }
 
+    /**
+     * Sets the area the viewer may drag the picture in, as {@code {x, y, width, height, snap}}, or
+     * {@code null} for a picture that stays put.
+     */
+    void setPictureDrag(@Nullable ReadableMap value) {
+        RectF bounds = null;
+        String snap = null;
+        if (value != null) {
+            float width = PixelUtil.toPixelFromDIP(number(value, "width"));
+            float height = PixelUtil.toPixelFromDIP(number(value, "height"));
+            if (width > 0 && height > 0) {
+                float x = PixelUtil.toPixelFromDIP(number(value, "x"));
+                float y = PixelUtil.toPixelFromDIP(number(value, "y"));
+                bounds = new RectF(x, y, x + width, y + height);
+                snap = value.hasKey("snap") && !value.isNull("snap") ? value.getString("snap") : null;
+            }
+        }
+        pictureMotion.setDrag(bounds, snap);
+        if (bounds == null && pictureMotion.isDragging()) {
+            // No longer to be dragged: out of the viewer's hand, and back where it rests.
+            pictureMotion.cancelDrag();
+            if (pictureFrame != null) {
+                drawPicture(pictureFrame, pictureCornerRadius, isWholeView(pictureFrame) ? 0f : 1f);
+            }
+        }
+    }
+
+    private static boolean sameSize(RectF a, RectF b) {
+        return Math.round(a.width()) == Math.round(b.width()) && Math.round(a.height()) == Math.round(b.height());
+    }
+
+    /** A number of the map, or 0 for one that is missing or not a finite number. */
     private static double number(ReadableMap map, String key) {
-        return map.hasKey(key) && !map.isNull(key) ? map.getDouble(key) : 0;
+        double value = map.hasKey(key) && !map.isNull(key) ? map.getDouble(key) : 0;
+        return Double.isNaN(value) || Double.isInfinite(value) ? 0 : value;
     }
 
     /**
@@ -984,6 +1225,7 @@ public class WebRTCView extends ViewGroup {
      */
     @Nullable
     Rational getPictureAspectRatio() {
+        // Where it rests, not where it is on its way there: a drag does not change its shape.
         RectF frame = pictureFrame;
         int width = frame != null ? Math.round(frame.width()) : getWidth();
         int height = frame != null ? Math.round(frame.height()) : getHeight();
@@ -995,7 +1237,7 @@ public class WebRTCView extends ViewGroup {
      * what is on screen. As {@link View#getGlobalVisibleRect(Rect)}.
      */
     boolean getPictureVisibleRect(Rect rect) {
-        RectF frame = pictureFrame;
+        RectF frame = pictureFrame != null ? pictureNow : null;
         if (frame == null) {
             return getGlobalVisibleRect(rect);
         }
@@ -1079,9 +1321,37 @@ public class WebRTCView extends ViewGroup {
      * under the window shows through the hole its view leaves there, so clipping the view clips
      * the video, round corners included.
      */
-    private static final class PictureLayout extends ViewGroup {
+    private static final class PictureLayout extends ViewGroup implements ReactHitSlopView {
+        /**
+         * How far short of this view's edges a touch still counts as on it, as a hit slop: the
+         * picture's frame while the picture is small, so React Native takes a touch beside the
+         * picture as one on whatever is under this view. {@code null} with the picture filling
+         * the view.
+         */
+        @Nullable
+        private Rect hitSlop;
+
         PictureLayout(Context context) {
             super(context);
+        }
+
+        /** @param area the picture's frame in this view, or {@code null} for the whole view */
+        void setHitArea(@Nullable Rect area) {
+            if (area == null) {
+                hitSlop = null;
+                return;
+            }
+            if (hitSlop == null) {
+                hitSlop = new Rect();
+            }
+            // A hit slop counts outwards from each edge, so inwards is negative.
+            hitSlop.set(-area.left, -area.top, area.right - getWidth(), area.bottom - getHeight());
+        }
+
+        @Nullable
+        @Override
+        public Rect getHitSlopRect() {
+            return hitSlop;
         }
 
         @Override

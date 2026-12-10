@@ -30,6 +30,9 @@ export interface Spec extends TurboModule {
     isInPictureInPicture(): boolean;
     isPictureInPictureSupported(): Promise<boolean>;
 
+    // RTCView's pictureFrame: there from the native build that has it.
+    pictureFrameSupported(): boolean;
+
     // Livestream audio: the audio device the peer connection factory was built with. See
     // livestream/LivestreamAudio.ts.
     livestreamAudioState(): UnsafeObject;

@@ -52,20 +52,37 @@ Android needs `android:supportsPictureInPicture="true"` on the activity, `config
 ### A small picture inside the app
 
 ```tsx
+const [rest, setRest] = useState({ x: 16, y: 120 });
+
 <RTCView
     streamURL={streamURL}
     objectFit="cover"
     style={StyleSheet.absoluteFill}
-    pictureFrame={{ x: 16, y: 120, width: 88, height: 120, cornerRadius: 14 }}
-/>
+    pictureFrame={
+        small
+            ? { ...rest, width: 88, height: 120, cornerRadius: 14, duration: 320 }
+            : { x: 0, y: 0, width: screen.width, height: screen.height, duration: 320 }
+    }
+    pictureDrag={small ? { x: 16, y: 60, width: screen.width - 32, height: 400, snap: 'sides' } : undefined}
+    onPictureDragEnd={({ x, y }) => setRest({ x, y })}
+>
+    {small && (
+        <View style={{ position: 'absolute', left: rest.x, top: rest.y, width: 88, height: 120 }}>
+            <PictureButtons />
+        </View>
+    )}
+</RTCView>
 ```
 
-For a mini player, or a picture-in-picture that stays inside the app, `pictureFrame` has the view draw its picture in part of itself, and leave the rest clear.
+For a mini player, or a picture-in-picture that stays inside the app, `pictureFrame` has the view draw its picture in part of itself, and leave the rest clear. The view moves the picture too: the app says where it rests.
 
-- The frame is in the view's own coordinates. The view keeps its size and its place: what is under it shows around the picture, and through its round corners.
+- The frame is in the view's own coordinates. The view keeps its size and its place: what is under it shows around the picture and through its round corners, and a touch beside the picture goes to what is under the view.
 - `objectFit` fits the video to the frame. With `cover`, a frame of another shape than the view shows its own cut of the video: all of a 9:16 video's width in an 88 × 120 frame, where a full-screen view scaled down shows only the middle of what the screen showed.
 - `cornerRadius` rounds the video itself, on both platforms.
-- The frame can change on every frame of an animation, and nothing is laid out again. On Android the video's surface keeps its size: the view scales and moves it, as a transform does, and cuts the hole it shows through to the frame. With Reanimated:
+- With `duration`, in milliseconds, the picture moves to a new frame by itself, from wherever it is. The move is native: the app gives the frame once, not on every frame, and a busy JavaScript thread does not hold it up. `easing` is `'ease-in-out'` (the default), `'ease-in-out-cubic'` or `'linear'`. A frame the size of the view is the way back to full size.
+- `pictureDrag` lets the viewer drag the small picture: `x`, `y`, `width` and `height` are the area it may rest in. Let go, it settles there with a spring: against the nearer side with `snap: 'sides'` (the default), in the nearer corner with `'corners'`, where it was let go with `'none'`. It stays there until `pictureFrame` changes. `onPictureDragEnd` says where it settled: give that back as `pictureFrame`, and lay the children out there.
+- The view's children are the small picture's buttons. **Lay them out where the picture rests**, in the view's coordinates: a box at the frame's `x` and `y`, of its size. The view carries them along while the picture moves or is dragged, so at rest they are where React laid them out, and what React measures of them is right. They fade in as the picture arrives from full size and out as it leaves, and are not drawn while the picture is whole. A press on one that turns into a drag is cancelled. A capture of the view (`react-native-view-shot`) shows the picture without them. Without a frame, Android draws children as it always did and iOS does not draw them. On iOS, with `pictureInPictureKind="videoCall"` the children are that window's fallback instead.
+- Without `duration` a frame applies at once, so an app can still drive it itself, for a picture that follows something of its own. Nothing is laid out again when the frame changes, and on Android the video's surface keeps its size: the view scales and moves it, as a transform does, and cuts the hole it shows through to the frame. With Reanimated:
 
   ```tsx
   const AnimatedRTCView = Animated.createAnimatedComponent(RTCView);
@@ -74,11 +91,11 @@ For a mini player, or a picture-in-picture that stays inside the app, `pictureFr
   <AnimatedRTCView streamURL={streamURL} animatedProps={animatedProps} />
   ```
 
-- It works under a transform too: the frame is then the part of the unscaled view to show. An app that already shrinks the view with a scale can keep that for where the picture goes, and give it a frame for the picture's shape and corners.
-- Touches go to the view as before, over its whole size: give it `pointerEvents="none"` while the picture is small, and put the small picture's own buttons over the frame.
+- It works under a transform too: the frame is then the part of the unscaled view to show.
 - On Android, picture-in-picture takes the frame's shape.
 - Android needs `zOrder` 0, the default: a surface over the window is not cut by the view under it.
-- Unset, or with no width or height, the picture fills the view. A native build older than 155.4.0 ignores the prop, and fills the view.
+- Unset, or with no width or height, the picture fills the view.
+- A native build older than 155.4.0 ignores these props and fills the view. `isPictureFrameSupported()` says which it is, for an app whose JavaScript reaches older builds over the air and has to shrink the view another way there.
 
 ### Muting
 
@@ -289,6 +306,12 @@ Remove the package and its plugin: with both installed, the one that sets the au
 A view scaled down to a mini player still draws the picture it draws full screen, squeezed: its corners are the screen's, and a round clip around it has to be scaled along with it. On iOS, what a rounded view holds is drawn at that view's own size first. So a clip the size of the mini player, scaled up to carry the video when it is full screen, shows a 720 × 1280 video from a few hundred pixels: blurry full screen, sharp only when small.
 
 From 155.4.0, give the view a `pictureFrame` with a `cornerRadius` instead, and no clip: see [A small picture inside the app](#a-small-picture-inside-the-app). The view rounds the video itself, at whatever size it shows, and a small frame shows its own cut of the video.
+
+**A button over the small picture works in the simulator, and on a phone it lights up but does nothing.**
+
+It is laid out somewhere other than where the picture rests. The view draws its children over the picture wherever React laid them out, so the button looks right; but a `Pressable` measures itself where React laid it out, and gives the press up as soon as the finger is outside that. A click in a simulator does not move, so it goes through; a finger always moves a little.
+
+Lay the children out at the picture's resting frame: a box at the frame's `x` and `y`, of its size. After a drag, `onPictureDragEnd` gives the new place: set it as `pictureFrame` and move the box there in the same update. See [A small picture inside the app](#a-small-picture-inside-the-app).
 
 To check which the app has, read `version` in `node_modules/@fluxlabs/react-native-webrtc/package.json` of the build's commit: the prop needs a native build with 155.4.0 or later, and an older one fills the view as before.
 

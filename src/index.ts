@@ -97,6 +97,7 @@ export {
     type RTCVideoViewProps,
     type RTCIOSPIPOptions,
     isInPictureInPicture,
+    isPictureFrameSupported,
     isPictureInPictureSupported,
     mediaDevices,
     permissions,
@@ -183,6 +184,19 @@ function isInPictureInPicture(): boolean {
     }
 
     return WebRTCModule.isInPictureInPicture();
+}
+
+/**
+ * Whether the native build draws and moves RTCView's pictureFrame. A native build older than the
+ * JS, which an over-the-air update can reach, ignores the prop and fills the view: an app that
+ * shrinks the view another way there asks this first.
+ */
+function isPictureFrameSupported(): boolean {
+    if (typeof WebRTCModule.pictureFrameSupported !== 'function') {
+        return false;
+    }
+
+    return WebRTCModule.pictureFrameSupported();
 }
 
 function registerGlobals(): void {
