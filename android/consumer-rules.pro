@@ -12,4 +12,4 @@
     @org.jni_zero.AccessedByNative <fields>;
 }
 -dontwarn org.jni_zero.**
--dontwarn org.webrtc.Dav1dDecoder$Natives
+-dontwarn org.webrtc.**
