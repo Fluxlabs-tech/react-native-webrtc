@@ -1,8 +1,8 @@
-> **This is `@fluxlabs/react-native-webrtc`**, a fork of [react-native-webrtc](https://github.com/react-native-webrtc/react-native-webrtc) 155.0.1 that adds seamless picture-in-picture on Android and the system player's picture-in-picture on iOS. The sections after this one are upstream's README.
+> **This is `@fluxlabs/react-native-webrtc`**, a fork of [react-native-webrtc](https://github.com/react-native-webrtc/react-native-webrtc) 155.0.2 that adds seamless picture-in-picture on Android and the system player's picture-in-picture on iOS. The sections after this one are upstream's README.
 
 ## About this fork
 
-Upstream **155.0.1**, plus picture-in-picture for `RTCView` on Android. It starts from [react-native-webrtc#1710](https://github.com/react-native-webrtc/react-native-webrtc/pull/1710) by [@EdgarJMesquita](https://github.com/EdgarJMesquita), reworked so the transition is seamless:
+Upstream **155.0.2**, plus picture-in-picture for `RTCView` on Android. It starts from [react-native-webrtc#1710](https://github.com/react-native-webrtc/react-native-webrtc/pull/1710) by [@EdgarJMesquita](https://github.com/EdgarJMesquita), reworked so the transition is seamless:
 
 - The video replaces the screen as the transition starts (Android 15+ reports it; earlier versions when the activity pauses into PiP), so the shrink animation shows the video, not the controls drawn over it.
 - A still of the last frame covers the moved video surface until it draws again, then fades out, so there is no black flash and no hard cut. It sits where the view is drawn, transforms included.
@@ -253,6 +253,14 @@ Remove the package and its plugin: with both installed, the one that sets the au
 
 ### FAQ
 
+**On Android, a view given another stream shows the old video too, frames of the two in turn.**
+
+Before 155.4.0, an `RTCView` whose `streamURL` changed, on the same native view, could go on drawing the stream it had shown: the old track was never taken off the view's renderer, so frames of both arrived. A quick change to another stream and back could also end on the wrong one.
+
+From 155.4.0 (upstream 155.0.2) the view lets go of exactly the track it had, at once, and ignores a track lookup that a later `streamURL` overtook. A view remounted for each stream, with a new `key`, never had the fault.
+
+To check which a build has, read `version` in `node_modules/@fluxlabs/react-native-webrtc/package.json` at the build's commit.
+
 **On some Android phones the sound plays but the picture stays black.**
 
 Before 155.3.4, Android decoded H.264 in hardware only. A phone has only a few hardware video decoders, a budget one fewer, and a player that is paused but not released keeps its own: a video player on the screen the stream opened over, say. With none free the decoder could not start. The video arrived in full and nothing came out of the decoder, and each new connection failed the same way, while the audio, which decodes in software, played on.
@@ -277,9 +285,9 @@ An Android release build shrunk by R8 needs no rules of its own: the library's c
 - `org.jni_zero.**`, in full: from M155, jni_zero is libwebrtc's JNI layer.
 - The methods and fields that jni_zero marks `@CalledByNative`, `@CalledByNativeUnchecked` or `@AccessedByNative`, in any class. Loading the library calls one of them, `org.jni_zero.JniZero.init`.
 - `J.N`, where M155 declares the native methods its Java classes call.
-- `-dontwarn org.webrtc.Dav1dDecoder$Natives`: the M155 build refers to that class but does not ship it. And `-dontwarn org.jni_zero.**`.
+- `-dontwarn org.webrtc.**`: the M155 build refers to classes it does not ship, `Dav1dDecoder$Natives` for one. And `-dontwarn org.jni_zero.**`.
 
-Before 155.1.1 the rules kept `org.webrtc.**` only. R8 then failed on `Dav1dDecoder$Natives`, and an app whose own rules silenced that crashed as WebRTC loaded, in `JNI_OnLoad`, with `JNI DETECTED ERROR IN APPLICATION: java_class == null in call to GetStaticMethodID`. Upstream 155.0.0 had the same rules; 155.0.1 added `org.jni_zero.**`, `J.N` and the `org.jni_zero` dontwarn. Debug builds are not shrunk, so they never show it.
+Before 155.1.1 the rules kept `org.webrtc.**` only. R8 then failed on `Dav1dDecoder$Natives`, and an app whose own rules silenced that crashed as WebRTC loaded, in `JNI_OnLoad`, with `JNI DETECTED ERROR IN APPLICATION: java_class == null in call to GetStaticMethodID`. Upstream 155.0.0 had the same rules; 155.0.1 added `org.jni_zero.**`, `J.N` and the `org.jni_zero` dontwarn, and 155.0.2 the one for all of `org.webrtc`, where the fork named `Dav1dDecoder$Natives` alone until 155.4.0. Debug builds are not shrunk, so they never show it.
 
 ### Performance
 
