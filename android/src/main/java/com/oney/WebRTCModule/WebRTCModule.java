@@ -990,6 +990,15 @@ public class WebRTCModule extends NativeWebRTCModuleSpec {
     }
 
     /**
+     * Whether RTCView draws and moves its pictureFrame: this build does. JS asks, because an older
+     * build has no such method.
+     */
+    @Override
+    public boolean pictureFrameSupported() {
+        return true;
+    }
+
+    /**
      * Whether picture-in-picture can start right now: the device supports it and the user has not
      * turned it off for this app.
      */

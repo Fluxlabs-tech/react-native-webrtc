@@ -1,5 +1,7 @@
 package com.oney.WebRTCModule;
 
+import android.view.View;
+
 import androidx.annotation.Nullable;
 
 import com.facebook.react.bridge.ReadableMap;
@@ -85,6 +87,62 @@ public class RTCVideoViewManager
     @Override
     public void setMuted(WebRTCView view, boolean muted) {
         view.setMuted(muted);
+    }
+
+    /**
+     * Sets the part of a specific {@link WebRTCView} its picture is drawn in. For more details,
+     * refer to the documentation of the {@code pictureFrame} property of the JavaScript counterpart
+     * of {@code WebRTCView} i.e. {@code RTCView}.
+     *
+     * @param view The {@code WebRTCView} on which the frame is to be set.
+     * @param pictureFrame {@code {x, y, width, height, cornerRadius}}, or {@code null} for the
+     * whole view.
+     */
+    @Override
+    public void setPictureFrame(WebRTCView view, @Nullable ReadableMap pictureFrame) {
+        view.setPictureFrame(pictureFrame);
+    }
+
+    /**
+     * Sets the area the viewer may drag a specific {@link WebRTCView}'s picture in. For more
+     * details, refer to the documentation of the {@code pictureDrag} property of the JavaScript
+     * counterpart of {@code WebRTCView} i.e. {@code RTCView}.
+     *
+     * @param view The {@code WebRTCView} on which the area is to be set.
+     * @param pictureDrag {@code {x, y, width, height, snap}}, or {@code null} for a picture that
+     * stays put.
+     */
+    @Override
+    public void setPictureDrag(WebRTCView view, @Nullable ReadableMap pictureDrag) {
+        view.setPictureDrag(pictureDrag);
+    }
+
+    // React's children go over the picture, in a view that moves with it, not in the view itself
+    // beside its renderer.
+
+    @Override
+    public void addView(WebRTCView parent, View child, int index) {
+        parent.getChildrenHost().addView(child, index);
+    }
+
+    @Override
+    public int getChildCount(WebRTCView parent) {
+        return parent.getChildrenHost().getChildCount();
+    }
+
+    @Override
+    public View getChildAt(WebRTCView parent, int index) {
+        return parent.getChildrenHost().getChildAt(index);
+    }
+
+    @Override
+    public void removeViewAt(WebRTCView parent, int index) {
+        parent.getChildrenHost().removeViewAt(index);
+    }
+
+    @Override
+    public void removeAllViews(WebRTCView parent) {
+        parent.getChildrenHost().removeAllViews();
     }
 
     @Override

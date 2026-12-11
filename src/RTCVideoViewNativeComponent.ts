@@ -14,6 +14,24 @@ type PictureInPictureSize = Readonly<{
     height: Float;
 }>;
 
+type PictureFrame = Readonly<{
+    x: Float;
+    y: Float;
+    width: Float;
+    height: Float;
+    cornerRadius?: Float;
+    duration?: Float;
+    easing?: string;
+}>;
+
+type PictureDrag = Readonly<{
+    x: Float;
+    y: Float;
+    width: Float;
+    height: Float;
+    snap?: string;
+}>;
+
 /**
  * The native video view, read by React Native's codegen. RTCView documents the props.
  */
@@ -29,9 +47,12 @@ export interface NativeProps extends ViewProps {
     pictureInPicturePreferredSize?: PictureInPictureSize;
     pictureInPictureKind?: WithDefault<'playback' | 'videoCall', 'playback'>;
     floatingPictureInPicture?: WithDefault<boolean, false>;
+    pictureFrame?: PictureFrame;
+    pictureDrag?: PictureDrag;
     onDimensionsChange?: DirectEventHandler<Readonly<{ width: Int32; height: Int32 }>>;
     onPictureInPictureChange?: DirectEventHandler<Readonly<{ isInPictureInPicture: boolean; dismissed: boolean }>>;
     onPictureInPicturePlayingChange?: DirectEventHandler<Readonly<{ playing: boolean }>>;
+    onPictureDragEnd?: DirectEventHandler<Readonly<{ x: Float; y: Float; width: Float; height: Float }>>;
 }
 
 // Codegen wants React.ElementRef spelled out in each command, not behind an alias.

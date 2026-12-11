@@ -685,8 +685,8 @@ final class PictureInPictureController {
     }
 
     /**
-     * The shape of the PiP window. {@code cover} keeps what the viewer sees, the view's own shape;
-     * {@code contain} shows the whole frame, the video's shape.
+     * The shape of the PiP window. {@code cover} keeps what the viewer sees, the shape the view
+     * draws the picture in; {@code contain} shows the whole frame, the video's shape.
      */
     @Nullable
     private Rational aspectRatio() {
@@ -694,8 +694,8 @@ final class PictureInPictureController {
         if (ratio == null && view.getScalingType() == ScalingType.SCALE_ASPECT_FIT) {
             ratio = view.getVideoAspectRatio();
         }
-        if (ratio == null && view.getWidth() > 0 && view.getHeight() > 0) {
-            ratio = new Rational(view.getWidth(), view.getHeight());
+        if (ratio == null) {
+            ratio = view.getPictureAspectRatio();
         }
         return ratio == null ? null : clampAspectRatio(ratio);
     }
@@ -724,7 +724,7 @@ final class PictureInPictureController {
             return null;
         }
         // The renderer for contain, where it is letterboxed inside the view; the view for cover.
-        View video = view.getScalingType() == ScalingType.SCALE_ASPECT_FIT && renderer.getParent() == view
+        View video = view.getScalingType() == ScalingType.SCALE_ASPECT_FIT && view.isRendererInline()
                 ? renderer
                 : view;
         ViewGroup window = video == view ? contentRoot() : null;
@@ -885,8 +885,8 @@ final class PictureInPictureController {
     /** Takes the renderer out of whichever layout has it: its view or the window. */
     private void detachRenderer() {
         ViewParent parent = renderer.getParent();
-        if (parent == view) {
-            view.removeView(renderer);
+        if (view.isRendererInline()) {
+            view.detachRenderer();
         } else if (parent instanceof ViewGroup) {
             SharedWindow.removePipView((ViewGroup) parent, renderer);
         }
@@ -898,13 +898,14 @@ final class PictureInPictureController {
         return current != null ? current.findViewById(android.R.id.content) : null;
     }
 
+    /** Where the view shows its picture, in {@code root}. */
     @Nullable
-    private static Rect rectIn(ViewGroup root, View view) {
+    private static Rect rectIn(ViewGroup root, WebRTCView view) {
         if (view.getWidth() == 0 || view.getHeight() == 0) {
             return null;
         }
         Rect visible = new Rect();
-        if (!view.getGlobalVisibleRect(visible) || visible.isEmpty()) {
+        if (!view.getPictureVisibleRect(visible) || visible.isEmpty()) {
             return null;
         }
         int[] rootLocation = new int[2];

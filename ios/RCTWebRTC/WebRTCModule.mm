@@ -209,6 +209,16 @@ RCT_EXPORT_MODULE();
 #endif
 }
 
+// RTCView draws and moves its pictureFrame: this build does. JS asks, because an older build has no
+// such method.
+- (NSNumber *)pictureFrameSupported {
+#if TARGET_OS_OSX
+    return @NO;
+#else
+    return @YES;
+#endif
+}
+
 - (void)isPictureInPictureSupported:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject {
 #if TARGET_OS_OSX
     resolve(@NO);
