@@ -8,7 +8,8 @@
 typedef NS_ENUM(NSInteger, PIPControllerKind) {
     /**
      * The system player's, as for live video: a LIVE badge and bar, stop and play, and the buttons
-     * to close it and to return to the app; skipping is greyed out. It takes the video's shape.
+     * to close it and to return to the app; skipping is greyed out. It takes the shape of the
+     * player's layer: `playbackSize`, or the source view's.
      */
     PIPControllerKindPlayback,
     /** The video call's, without controls, in the preferred size's shape. Apple meant it for a call. */
@@ -41,6 +42,14 @@ API_AVAILABLE(ios(15.0))
 @property(nonatomic, assign) CGSize preferredSize;
 /** The player's window mirrors the video as the view does. */
 @property(nonatomic, assign) BOOL mirror;
+/**
+ * The size the player's layer keeps, whatever the size of `sourceView`: the system shapes its
+ * window to the layer, so a view that draws its picture in part of itself gives its own size here
+ * and gets the window the whole view gets, not one in the small picture's shape and cut. The
+ * layer is scaled to cover `sourceView`, which clips it, so the window still opens out of the
+ * picture. Zero, the default, for the size of `sourceView`.
+ */
+@property(nonatomic, assign) CGSize playbackSize;
 /** The player's window has paused the video. */
 @property(nonatomic, readonly) BOOL paused;
 
@@ -73,6 +82,8 @@ API_AVAILABLE(ios(15.0))
  * window as the app leaves.
  */
 - (void)sourceViewDidMoveToWindow;
+/** `sourceView` changed size: the player's layer goes on covering it. */
+- (void)sourceViewDidResize;
 /**
  * Closes the window and lets go of the video and the layer, for good. For a controller being
  * discarded: left alone, one stays registered with the system after its view is gone, and iOS

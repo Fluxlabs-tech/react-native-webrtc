@@ -94,8 +94,9 @@ interface RTCVideoViewBaseProps extends ViewProps {
   /**
    * The preferred size of the PIP window: its shape, which the system scales.
    *
-   * Android, and iOS's 'videoCall' window; the iOS player's window takes the video's shape.
-   * Defaults to the video's shape on Android, and the screen's for the 'videoCall' window.
+   * Android, and iOS's 'videoCall' window; the iOS player's window takes this view's shape.
+   * Defaults on Android to the video's shape with objectFit 'contain' and this view's with
+   * 'cover', and to the screen's for the 'videoCall' window.
    */
   pictureInPicturePreferredSize?: {
     width: number;
@@ -106,8 +107,8 @@ interface RTCVideoViewBaseProps extends ViewProps {
    *
    * - 'playback': the system player's, as for live video: a LIVE badge and the live bar, stop
    *   and play, and the buttons to close it and to return to the app, in the system's own look
-   *   (Liquid Glass from iOS 26). Its skip buttons are greyed out. It takes the video's shape,
-   *   upright and mirrored as this view shows it.
+   *   (Liquid Glass from iOS 26). Its skip buttons are greyed out. It takes this view's shape,
+   *   and shows the video upright and mirrored as this view does.
    * - 'videoCall': the video call's, which has no controls. It takes the shape of
    *   pictureInPicturePreferredSize, and shows this view's children until the video has a
    *   frame. Apple meant it for a call that is going on.
@@ -170,7 +171,10 @@ interface RTCVideoViewBaseProps extends ViewProps {
    *
    * It works under a transform too: the frame is then the part of the unscaled view to show.
    *
-   * Android: needs zOrder 0, the default. Picture in Picture takes the frame's shape.
+   * Android: needs zOrder 0, the default.
+   *
+   * Picture in Picture is the whole view's, whatever the frame: its window takes this view's
+   * shape and the cut of the video the whole view shows. iOS opens it out of the small picture.
    *
    * Unset, or with no width or height, the picture fills the view.
    */

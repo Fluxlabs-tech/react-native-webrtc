@@ -7,8 +7,9 @@
  * AVKit takes into the window. In the app it lies under the view's own renderer and takes each
  * frame, so the window opens on the current picture.
  *
- * AVKit takes the layer without its transform and shapes the window to the frames, so the frames
- * go in upright and mirrored as the view shows them.
+ * AVKit takes the layer without its transform, so the frames go in upright and mirrored as the
+ * view shows them. It shapes the window to the layer's own size, not to the frames: PIPController
+ * keeps the layer the size of the whole view when the view draws its picture small.
  */
 API_AVAILABLE(ios(15.0))
 @interface SampleBufferPlaybackView : UIView<RTCVideoRenderer>

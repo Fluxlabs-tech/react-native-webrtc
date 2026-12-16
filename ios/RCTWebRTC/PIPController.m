@@ -88,8 +88,8 @@ static NSHashTable<PIPController *> *PIPControllerInstances(void) {
                             contentViewController:_pipCallViewController];
         } else {
             _playbackView = [[SampleBufferPlaybackView alloc] initWithFrame:sourceView.bounds];
-            _playbackView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
             [sourceView insertSubview:_playbackView atIndex:0];
+            [self layoutPlaybackView];
 
             _contentSource = [[AVPictureInPictureControllerContentSource alloc]
                 initWithSampleBufferDisplayLayer:_playbackView.displayLayer
@@ -159,6 +159,45 @@ static NSHashTable<PIPController *> *PIPControllerInstances(void) {
     [self updatePlaybackViewPlacement];
     [self updateRendering];
     [self updateStartAutomatically];
+}
+
+- (void)sourceViewDidResize {
+    [self layoutPlaybackView];
+}
+
+- (void)setPlaybackSize:(CGSize)playbackSize {
+    if (CGSizeEqualToSize(_playbackSize, playbackSize)) {
+        return;
+    }
+    _playbackSize = playbackSize;
+    [self layoutPlaybackView];
+}
+
+/**
+ * The player's view in the source view: `playbackSize` in size, about the source view's middle,
+ * scaled to cover it. The system takes its window's shape from the layer's own size, and where the
+ * window opens from and closes to from where the layer shows, so a small picture opens the whole
+ * view's window out of itself. Not while the app's window has the view: lendPlaybackView.
+ */
+- (void)layoutPlaybackView {
+    UIView *sourceView = self.sourceView;
+    if (!_playbackView || _playbackViewLent || !sourceView || _playbackView.superview != sourceView) {
+        return;
+    }
+    CGRect bounds = sourceView.bounds;
+    CGSize size = _playbackSize;
+    if (size.width <= 0 || size.height <= 0) {
+        size = bounds.size;
+    }
+    CGFloat scale = 1;
+    if (size.width > 0 && size.height > 0) {
+        scale = MAX(bounds.size.width / size.width, bounds.size.height / size.height);
+    }
+    // Bounds and centre, not the frame, which means nothing under a transform.
+    _playbackView.bounds = CGRectMake(0, 0, size.width, size.height);
+    _playbackView.center = CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
+    _playbackView.transform =
+        scale > 0 && fabs(scale - 1) > 0.0005 ? CGAffineTransformMakeScale(scale, scale) : CGAffineTransformIdentity;
 }
 
 /**
@@ -367,6 +406,7 @@ static NSHashTable<PIPController *> *PIPControllerInstances(void) {
         return;
     }
     _playbackViewLent = YES;
+    _playbackView.transform = CGAffineTransformIdentity;
     _playbackView.frame = window.bounds;
     [window insertSubview:_playbackView atIndex:0];
 }
@@ -378,8 +418,8 @@ static NSHashTable<PIPController *> *PIPControllerInstances(void) {
     _playbackViewLent = NO;
     UIView *sourceView = self.sourceView;
     if (sourceView) {
-        _playbackView.frame = sourceView.bounds;
         [sourceView insertSubview:_playbackView atIndex:0];
+        [self layoutPlaybackView];
     } else {
         [_playbackView removeFromSuperview];
     }

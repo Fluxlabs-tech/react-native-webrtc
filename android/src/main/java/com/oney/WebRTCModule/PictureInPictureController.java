@@ -685,8 +685,9 @@ final class PictureInPictureController {
     }
 
     /**
-     * The shape of the PiP window. {@code cover} keeps what the viewer sees, the shape the view
-     * draws the picture in; {@code contain} shows the whole frame, the video's shape.
+     * The shape of the PiP window. {@code cover} takes the view's shape, and so the cut of the
+     * video the whole view shows; {@code contain} shows the whole frame, the video's shape. A
+     * picture frame changes neither: the window is the whole view's, not the small picture's.
      */
     @Nullable
     private Rational aspectRatio() {
@@ -695,7 +696,7 @@ final class PictureInPictureController {
             ratio = view.getVideoAspectRatio();
         }
         if (ratio == null) {
-            ratio = view.getPictureAspectRatio();
+            ratio = view.getViewAspectRatio();
         }
         return ratio == null ? null : clampAspectRatio(ratio);
     }
