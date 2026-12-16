@@ -202,6 +202,11 @@ static const CGFloat kPictureOverlayFade = 0.3;
     [super layoutSubviews];
 #endif
 
+    // The player's window takes this view's shape, whatever part of the view the picture is in.
+    if (@available(iOS 15.0, *)) {
+        _pipController.playbackSize = self.bounds.size;
+    }
+
     [self layoutPicture];
 
     // Without a preferred size the video call's window follows the screen, which turns as the app
@@ -246,6 +251,11 @@ static const CGFloat kPictureOverlayFade = 0.3;
     self.videoView.center = CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
     // Within an animation, the video's own layers go along.
     [self.videoView layoutIfNeeded];
+    // And the layer picture-in-picture plays from: it keeps this view's size, scaled into the
+    // picture.
+    if (@available(iOS 15.0, *)) {
+        [_pipController sourceViewDidResize];
+    }
 
     [self placeOverlay];
 }
@@ -723,7 +733,10 @@ static const CGFloat kPictureOverlayFade = 0.3;
 
     if (!_pipController) {
         // From the picture's view: the window opens out of the picture, wherever the view draws it.
+        // In this view's shape all the same: a small picture inside the app goes into the window
+        // the whole view does.
         _pipController = [[PIPController alloc] initWithSourceView:_pictureView kind:_pictureInPictureKind];
+        _pipController.playbackSize = self.bounds.size;
         _pipController.delegate = self;
         _pipController.mirror = _mirror;
         _pipController.objectFit = _objectFit;

@@ -686,8 +686,8 @@ public class WebRTCView extends ViewGroup implements ReactPointerEventsView {
 
     /**
      * The picture arrived where it was going. Whether that is the whole view is told by where it
-     * is now (the view may have changed size on the way), and picture-in-picture takes its shape
-     * and place.
+     * is now (the view may have changed size on the way), and picture-in-picture starts from its
+     * place.
      */
     void onPictureMoveEnd() {
         if (pictureFrame != null) {
@@ -1177,7 +1177,7 @@ public class WebRTCView extends ViewGroup implements ReactPointerEventsView {
         layoutOverlay(getWidth(), getHeight());
         placePicture();
 
-        // Picture-in-picture takes the picture's shape, once it holds still.
+        // Picture-in-picture starts from where the picture is, once it holds still.
         removeCallbacks(pictureFrameSettled);
         postDelayed(pictureFrameSettled, PICTURE_FRAME_SETTLE_MS);
     }
@@ -1220,15 +1220,14 @@ public class WebRTCView extends ViewGroup implements ReactPointerEventsView {
     }
 
     /**
-     * The shape of the picture as drawn: the picture frame's, or this view's without one.
-     * {@code null} before the view has a size.
+     * The shape of this view, which picture-in-picture takes whatever the picture frame: a small
+     * picture inside the app goes into the same window as the whole view does, not one of its own
+     * shape and cut. {@code null} before the view has a size.
      */
     @Nullable
-    Rational getPictureAspectRatio() {
-        // Where it rests, not where it is on its way there: a drag does not change its shape.
-        RectF frame = pictureFrame;
-        int width = frame != null ? Math.round(frame.width()) : getWidth();
-        int height = frame != null ? Math.round(frame.height()) : getHeight();
+    Rational getViewAspectRatio() {
+        int width = getWidth();
+        int height = getHeight();
         return width > 0 && height > 0 ? new Rational(width, height) : null;
     }
 

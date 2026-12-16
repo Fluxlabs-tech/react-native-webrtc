@@ -6,7 +6,7 @@ Upstream **155.0.2**, plus picture-in-picture for `RTCView` on Android. It start
 
 - The video replaces the screen as the transition starts (Android 15+ reports it; earlier versions when the activity pauses into PiP), so the shrink animation shows the video, not the controls drawn over it.
 - A still of the last frame covers the moved video surface until it draws again, then fades out, so there is no black flash and no hard cut. It sits where the view is drawn, transforms included.
-- The PiP window takes the video's shape. With `objectFit="contain"` it animates from where the video is on screen; with `cover` from the whole window, since Android refuses a source smaller than the PiP window (a view scaled into a small preview, say) and animates the app's icon instead.
+- The PiP window takes the video's shape with `objectFit="contain"`, and the view's with `cover`, which keeps the cut of the video the view shows. With `contain` it animates from where the video is on screen; with `cover` from the whole window, since Android refuses a source smaller than the PiP window (a view scaled into a small preview, say) and animates the app's icon instead.
 - Leaving the app starts PiP on Android 8 and later; `startPictureInPicture()` starts it on request.
 
 ### Install
@@ -14,7 +14,7 @@ Upstream **155.0.2**, plus picture-in-picture for `RTCView` on Android. It start
 Install it under the upstream name, so imports and native project names do not change:
 
 ```sh
-yarn add react-native-webrtc@npm:@fluxlabs/react-native-webrtc@155.4.0
+yarn add react-native-webrtc@npm:@fluxlabs/react-native-webrtc@155.4.1
 ```
 
 ### Picture-in-picture
@@ -43,7 +43,7 @@ import { RTCView, isInPictureInPicture, isPictureInPictureSupported } from 'reac
 - `isPictureInPictureSupported()` resolves `false` when the device lacks PiP or the user turned it off for the app.
 - `isInPictureInPicture()` answers synchronously. On Android, AppState reports `background` as soon as the activity pauses into PiP, sometimes before `onPictureInPictureChange` arrives. Android 12 and 13 pause it before they say it is in PiP, so there a pause with automatic entry on, the screen on and unlocked counts as PiP starting. If no window follows, `onPictureInPictureChange` reports it closed: `dismissed` when the app stopped or two seconds passed, not when it came back.
 - One view manages PiP at a time: the most recently enabled one. Automatic entry waits for a video track, and on iOS for the view to be on screen: a view on a screen the app has moved away from does not start the window.
-- On iOS the video floats in the system player's window, as live video does, with the system's controls in its own look (Liquid Glass from iOS 26): a LIVE badge and the live bar, stop and play, and the buttons to close the window and to return to the app. Its skip buttons are greyed out, as a live stream has nothing to skip to. The window takes the video's shape, upright and mirrored as the view shows it.
+- On iOS the video floats in the system player's window, as live video does, with the system's controls in its own look (Liquid Glass from iOS 26): a LIVE badge and the live bar, stop and play, and the buttons to close the window and to return to the app. Its skip buttons are greyed out, as a live stream has nothing to skip to. The window takes the view's shape, and shows the video upright and mirrored, fitted as the view fits it.
 - Stopping there holds the last frame and silences the stream's remote audio; play goes back to live. Closing the window with the app in the background stops it too, as the system's own players do, and returning to the app plays it. The stream still arrives while stopped: `onPictureInPicturePlayingChange` says when, so an app can end it over a long stop.
 - `pictureInPictureKind="videoCall"` uses the video call's window instead, which has no controls: Apple meant it for a call. It takes the screen's shape, unless `pictureInPicturePreferredSize` gives one (only its shape counts: the system picks the size), and shows the view's children until the video has a frame.
 
@@ -92,7 +92,7 @@ For a mini player, or a picture-in-picture that stays inside the app, `pictureFr
   ```
 
 - It works under a transform too: the frame is then the part of the unscaled view to show.
-- On Android, picture-in-picture takes the frame's shape.
+- Picture-in-picture is the whole view's, whatever the frame: from a small picture too, its window takes the view's shape and the cut of the video the whole view shows. iOS opens it out of the small picture, and closes it back into it.
 - Android needs `zOrder` 0, the default: a surface over the window is not cut by the view under it.
 - Unset, or with no width or height, the picture fills the view.
 - A native build older than 155.4.0 ignores these props and fills the view. `isPictureFrameSupported()` says which it is, for an app whose JavaScript reaches older builds over the air and has to shrink the view another way there.
@@ -314,6 +314,14 @@ It is laid out somewhere other than where the picture rests. The view draws its 
 Lay the children out at the picture's resting frame: a box at the frame's `x` and `y`, of its size. After a drag, `onPictureDragEnd` gives the new place: set it as `pictureFrame` and move the box there in the same update. See [A small picture inside the app](#a-small-picture-inside-the-app).
 
 To check which the app has, read `version` in `node_modules/@fluxlabs/react-native-webrtc/package.json` of the build's commit: the prop needs a native build with 155.4.0 or later, and an older one fills the view as before.
+
+**Leaving the app while the picture is small gives a picture-in-picture window in the small picture's shape.**
+
+Before 155.4.1 the system's window followed `pictureFrame`. With the picture in an 88 × 120 frame, Android gave the window that shape, and iOS shaped it to the player's layer, which was the size of the small picture. Either way the window was wider than the one the whole view gives, and showed the small picture's cut of the video.
+
+From 155.4.1 the window is the whole view's, whatever the frame: the view's shape, and the cut of the video the whole view shows. On iOS it still opens out of the small picture and closes back into it.
+
+To check which a build has, read `version` in `node_modules/@fluxlabs/react-native-webrtc/package.json` at the build's commit.
 
 **On Android, a view given another stream shows the old video too, frames of the two in turn.**
 
