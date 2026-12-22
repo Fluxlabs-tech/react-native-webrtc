@@ -48,6 +48,14 @@ static os_log_t LivestreamLog(void) {
     AudioComponentInstance _unit;
     /** The unit was built with its input element on. Changed only by rebuilding it. */
     BOOL _unitHasInput;
+    /** The unit is VoiceProcessingIO rather than RemoteIO. Changed only by rebuilding it. */
+    BOOL _unitCancelsEcho;
+    /** Set from any thread, read on libwebrtc's ADM thread. */
+    atomic_bool _echoCancellation;
+    /** Apple's gain control in VoiceProcessingIO. Set from any thread. */
+    atomic_bool _voiceGainControl;
+    /** Cleared while another part of the app owns the session. Set from any thread. */
+    atomic_bool _sessionManaged;
     BOOL _isInitialized;
     BOOL _isPlayoutInitialized;
     BOOL _isRecordingInitialized;
@@ -73,6 +81,8 @@ static os_log_t LivestreamLog(void) {
     if (self = [super init]) {
         _config = config;
         atomic_store(&_levellerEnabled, config.leveller);
+        atomic_store(&_sessionManaged, true);
+        atomic_store(&_voiceGainControl, true);
         _renderInput = ^OSStatus(AudioUnitRenderActionFlags *flags,
                                  const AudioTimeStamp *timestamp,
                                  NSInteger bus,
@@ -331,11 +341,17 @@ static OSStatus LivestreamInput(void *refCon,
         return;
     }
 
-    if (_unit && _unitHasInput != recording) {
+    // Echo cancellation is the microphone's: a viewer's unit never changes for it.
+    const BOOL cancelsEcho = recording && atomic_load(&_echoCancellation);
+    if (_unit && (_unitHasInput != recording || _unitCancelsEcho != cancelsEcho)) {
         [self interruptUnit];
         [self disposeUnit];
     }
-    if (!_unit && ![self createUnitWithInput:recording]) return;
+    if (!_unit) {
+        // VoiceProcessingIO sets itself up for the session it finds, so the session comes first.
+        if (cancelsEcho) [self activateSession];
+        if (![self createUnitWithInput:recording echoCancellation:cancelsEcho]) return;
+    }
 
     [self activateSession];
     [self observeSession];
@@ -362,15 +378,27 @@ static OSStatus LivestreamInput(void *refCon,
 
 #pragma mark - Audio unit
 
-- (BOOL)createUnitWithInput:(BOOL)input {
+/** The unit, with echo cancellation when asked for and the phone can give it; RemoteIO otherwise. */
+- (BOOL)createUnitWithInput:(BOOL)input echoCancellation:(BOOL)echoCancellation {
+    if (echoCancellation && [self createUnitOfSubType:kAudioUnitSubType_VoiceProcessingIO input:input]) {
+        _unitCancelsEcho = YES;
+        [self applyVoiceGainControl];
+        return YES;
+    }
+    // A guest heard with an echo is still better than no guest.
+    if (echoCancellation) os_log_error(LivestreamLog(), "no VoiceProcessingIO; capturing without echo cancellation");
+    return [self createUnitOfSubType:kAudioUnitSubType_RemoteIO input:input];
+}
+
+- (BOOL)createUnitOfSubType:(OSType)subType input:(BOOL)input {
     AudioComponentDescription description = {
         .componentType = kAudioUnitType_Output,
-        .componentSubType = kAudioUnitSubType_RemoteIO,
+        .componentSubType = subType,
         .componentManufacturer = kAudioUnitManufacturer_Apple,
     };
     AudioComponent component = AudioComponentFindNext(NULL, &description);
     if (component == NULL || AudioComponentInstanceNew(component, &_unit) != noErr) {
-        os_log_error(LivestreamLog(), "no RemoteIO unit");
+        os_log_error(LivestreamLog(), "no audio unit");
         _unit = NULL;
         return NO;
     }
@@ -436,12 +464,13 @@ static OSStatus LivestreamInput(void *refCon,
     if (status == noErr) status = AudioUnitInitialize(_unit);
 
     if (status != noErr) {
-        os_log_error(LivestreamLog(), "RemoteIO setup failed (%d)", (int)status);
+        os_log_error(LivestreamLog(), "audio unit setup failed (%d)", (int)status);
         AudioComponentInstanceDispose(_unit);
         _unit = NULL;
         return NO;
     }
     _unitHasInput = input;
+    _unitCancelsEcho = NO;
     return YES;
 }
 
@@ -452,6 +481,7 @@ static OSStatus LivestreamInput(void *refCon,
     AudioComponentInstanceDispose(_unit);
     _unit = NULL;
     _unitHasInput = NO;
+    _unitCancelsEcho = NO;
 }
 
 - (BOOL)isUnitRunning {
@@ -485,8 +515,8 @@ static OSStatus LivestreamInput(void *refCon,
 #pragma mark - Session
 
 - (void)activateSession {
-    // Left to the app: it owns the session.
-    if (!_config.manageAudioSession) return;
+    // Left to the app: it owns the session, for good or for now.
+    if (!_config.manageAudioSession || !atomic_load(&_sessionManaged)) return;
     AVAudioSession *session = AVAudioSession.sharedInstance;
     NSError *error = nil;
     NSString *category;
@@ -496,8 +526,10 @@ static OSStatus LivestreamInput(void *refCon,
         // A host: the camera's microphone as it sounds, heard back on the loudspeaker or on
         // Bluetooth / AirPlay output rather than the earpiece. No voice processing: this is a
         // broadcast, not a call.
+        // With echo cancellation, the mode a video call runs in: the loudspeaker, and the
+        // microphone tuned for a voice at arm's length.
         category = AVAudioSessionCategoryPlayAndRecord;
-        mode = AVAudioSessionModeVideoRecording;
+        mode = atomic_load(&_echoCancellation) ? AVAudioSessionModeVideoChat : AVAudioSessionModeVideoRecording;
         options = AVAudioSessionCategoryOptionDefaultToSpeaker | AVAudioSessionCategoryOptionAllowBluetoothA2DP |
             AVAudioSessionCategoryOptionAllowAirPlay;
     } else {
@@ -582,8 +614,11 @@ static OSStatus LivestreamInput(void *refCon,
                                        // Every audio object is dead after a reset.
                                        os_log(LivestreamLog(), "media services reset");
                                        const BOOL input = device->_unitHasInput;
+                                       const BOOL cancelsEcho = device->_unitCancelsEcho;
                                        [device disposeUnit];
-                                       if ([device createUnitWithInput:input]) [device restartUnit];
+                                       if ([device createUnitWithInput:input echoCancellation:cancelsEcho]) {
+                                           [device restartUnit];
+                                       }
                                    }];
                                }];
 
@@ -627,10 +662,11 @@ static OSStatus LivestreamInput(void *refCon,
     NSString *inputs = [[session.currentRoute.inputs valueForKey:@"portType"] componentsJoinedByString:@","];
     NSString *outputs = [[session.currentRoute.outputs valueForKey:@"portType"] componentsJoinedByString:@","];
     os_log(LivestreamLog(),
-           "%{public}@: in %{public}@, out %{public}@, %.0f Hz, io %.1f ms, latency %.1f ms, delay %.0f ms, category "
-           "%{public}@/%{public}@",
+           "%{public}@: in %{public}@%{public}@, out %{public}@, %.0f Hz, io %.1f ms, latency %.1f ms, delay %.0f ms, "
+           "category %{public}@/%{public}@",
            event,
            _unitHasInput ? inputs : @"off",
+           _unitCancelsEcho ? @" (echo cancelled)" : @"",
            outputs,
            session.sampleRate,
            session.IOBufferDuration * 1000,
@@ -638,6 +674,61 @@ static OSStatus LivestreamInput(void *refCon,
            _config.playoutDelayMs,
            session.category,
            session.mode);
+}
+
+#pragma mark - Echo cancellation
+
+- (BOOL)echoCancellation {
+    return atomic_load(&_echoCancellation);
+}
+
+- (void)setEchoCancellation:(BOOL)enabled {
+    if (atomic_exchange(&_echoCancellation, enabled) == enabled) return;
+    // Nothing to rebuild before the microphone is live: going live reads the flag.
+    [self onDeviceThread:^(id<RTCAudioDeviceDelegate> delegate) {
+        if (atomic_load(&self->_isRecording)) {
+            [self applyState:enabled ? @"echo cancellation on" : @"echo cancellation off"];
+        }
+    }];
+}
+
+- (BOOL)voiceGainControl {
+    return atomic_load(&_voiceGainControl);
+}
+
+- (void)setVoiceGainControl:(BOOL)enabled {
+    if (atomic_exchange(&_voiceGainControl, enabled) == enabled) return;
+    [self onDeviceThread:^(id<RTCAudioDeviceDelegate> delegate) {
+        [self applyVoiceGainControl];
+    }];
+}
+
+/** VoiceProcessingIO starts with its gain control on; RemoteIO has none to set. */
+- (void)applyVoiceGainControl {
+    if (!_unit || !_unitCancelsEcho) return;
+    UInt32 enabled = atomic_load(&_voiceGainControl) ? 1 : 0;
+    const OSStatus status = AudioUnitSetProperty(
+        _unit, kAUVoiceIOProperty_VoiceProcessingEnableAGC, kAudioUnitScope_Global, 1, &enabled, sizeof(enabled));
+    if (status != noErr) {
+        os_log_error(LivestreamLog(), "gain control %d not set (%d)", (int)enabled, (int)status);
+    }
+}
+
+#pragma mark - Session ownership
+
+- (BOOL)sessionManaged {
+    return atomic_load(&_sessionManaged);
+}
+
+- (void)setSessionManaged:(BOOL)managed {
+    if (atomic_exchange(&_sessionManaged, managed) == managed) return;
+    // Handing it over changes nothing: the session stays as its new owner sets it.
+    if (!managed) return;
+    [self onDeviceThread:^(id<RTCAudioDeviceDelegate> delegate) {
+        if (atomic_load(&self->_isPlaying) || atomic_load(&self->_isRecording)) {
+            [self applyState:@"session taken back"];
+        }
+    }];
 }
 
 #pragma mark - Leveller

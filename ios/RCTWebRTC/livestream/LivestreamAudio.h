@@ -40,6 +40,25 @@ NS_ASSUME_NONNULL_BEGIN
 /** The config, and whether audio is playing and recording: `livestreamAudioState()` in JS. */
 - (NSDictionary *)state;
 
+/**
+ * Capture the microphone with echo cancellation, for someone who talks while the stream plays on
+ * their loudspeaker. WebRTCModule sets it from each microphone track's `echoCancellation` constraint.
+ */
+- (void)setEchoCancellation:(BOOL)enabled;
+
+/**
+ * Apple's automatic gain in that echo-cancelling capture. WebRTCModule sets it from each microphone
+ * track's `autoGainControl` constraint: on unless the track asks for none.
+ */
+- (void)setVoiceGainControl:(BOOL)enabled;
+
+/**
+ * NO leaves the audio session to another part of the app, such as a broadcaster's own recorder;
+ * YES takes it back. Returns whether livestream audio now sets the session: always NO when the
+ * config's `manageAudioSession` is off.
+ */
+- (BOOL)setSessionManaged:(BOOL)managed;
+
 /** Switch the leveller while playing; returns whether it is on. A no-op when the config leaves it out. */
 - (BOOL)setLevellerEnabled:(BOOL)enabled;
 

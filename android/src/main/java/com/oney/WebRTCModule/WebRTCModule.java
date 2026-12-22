@@ -1024,6 +1024,15 @@ public class WebRTCModule extends NativeWebRTCModuleSpec {
     }
 
     /**
+     * iOS only: Android has no session to hand over, and a recorder elsewhere in the app keeps
+     * its microphone whatever plays here.
+     */
+    @Override
+    public boolean livestreamAudioSetSessionManaged(boolean managed) {
+        return false;
+    }
+
+    /**
      * DynamicsProcessing exposes no metering, so Android has nothing to report.
      */
     @Nullable

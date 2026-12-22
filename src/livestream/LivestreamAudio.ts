@@ -33,10 +33,20 @@ export type LivestreamAudioLevels = {
     maxReductionDb: number;
 };
 
+/**
+ * `speaker` is the phone's loudspeaker and `earpiece` the one held to the ear; `wired` and
+ * `bluetooth` are earphones, or a speaker connected that way; `none` when nothing is routed.
+ */
+export type LivestreamOutputRoute = 'speaker' | 'earpiece' | 'wired' | 'bluetooth' | 'other' | 'none';
+
 type State = {
     installed: boolean;
     playing?: boolean;
     recording?: boolean;
+    echoCancellation?: boolean;
+    voiceGainControl?: boolean;
+    outputRoute?: LivestreamOutputRoute;
+    sessionManaged?: boolean;
     levellerEnabled?: boolean;
     config?: LivestreamAudioConfig;
 };
@@ -69,9 +79,56 @@ const livestreamAudio = {
         return state().recording === true;
     },
 
+    /**
+     * iOS: the microphone is, or will be, captured with echo cancellation, as the latest
+     * `getUserMedia` asked with `echoCancellation`. Always false on Android, where the canceller is
+     * the track's own.
+     */
+    get echoCancellation(): boolean {
+        return state().echoCancellation === true;
+    },
+
+    /**
+     * iOS: Apple's automatic gain runs in that echo-cancelling capture, as the latest
+     * `getUserMedia` asked with `autoGainControl`. It has nothing to act on without echo
+     * cancellation.
+     */
+    get voiceGainControl(): boolean {
+        return state().voiceGainControl === true;
+    },
+
+    /**
+     * iOS: where sound is coming out now. Only `speaker` lets the microphone hear what is playing,
+     * so it is the route on which a guest's echo cancellation has work to do. Null on Android and
+     * when not installed.
+     */
+    get outputRoute(): LivestreamOutputRoute | null {
+        return state().outputRoute ?? null;
+    },
+
     /** What it runs with; null when not installed. */
     get config(): LivestreamAudioConfig | null {
         return state().config ?? null;
+    },
+
+    /**
+     * iOS: livestream audio sets the audio session for what it plays and records. Set it to false
+     * while another part of the app holds the session for its own microphone, such as a
+     * broadcaster's RTMP publisher: the play-only session a viewer gets would take that microphone
+     * away. Remote audio then plays under the session as the other part set it. Set it back to
+     * true afterwards. Does nothing on Android, on a native build without it, and when the
+     * config's `manageAudioSession` is off.
+     */
+    get sessionManaged(): boolean {
+        const { sessionManaged, config } = state();
+
+        return sessionManaged ?? config?.manageAudioSession === true;
+    },
+
+    set sessionManaged(managed: boolean) {
+        if (typeof WebRTCModule.livestreamAudioSetSessionManaged === 'function') {
+            WebRTCModule.livestreamAudioSetSessionManaged(managed);
+        }
     },
 
     /** The leveller, which can be switched while playing to compare by ear. */

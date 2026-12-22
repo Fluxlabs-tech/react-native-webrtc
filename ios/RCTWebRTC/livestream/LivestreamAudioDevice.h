@@ -28,8 +28,11 @@ typedef struct {
  * A viewer's remote audio plays under a `.playback` session, through the leveller and the optional
  * playout delay, with the microphone off. A host's microphone is captured through the same unit,
  * under `.playAndRecord` / `.videoRecording`, without the echo cancellation and gain control a call
- * applies: what the host says goes out as it sounds. For two-way audio (co-hosting on a loudspeaker)
- * that means no echo cancellation; set `enabled` to false in the config to get libwebrtc's call audio.
+ * applies: what the host says goes out as it sounds.
+ *
+ * With `echoCancellation` on, the microphone is captured through VoiceProcessingIO instead, for
+ * someone who talks while the stream plays on their loudspeaker: a guest on a live, a co-host.
+ * Only while the microphone is live; a viewer always plays through RemoteIO.
  */
 @interface LivestreamAudioDevice : NSObject<RTCAudioDevice>
 
@@ -37,6 +40,28 @@ typedef struct {
 - (instancetype)init NS_UNAVAILABLE;
 
 @property(nonatomic, readonly) LivestreamAudioDeviceConfig config;
+
+/**
+ * Capture through VoiceProcessingIO, which takes what the unit plays out of what the microphone
+ * hears. Takes effect at once: a unit with the microphone live is rebuilt. Default NO.
+ */
+@property(atomic) BOOL echoCancellation;
+
+/**
+ * Apple's automatic gain in the echo-cancelling unit. It evens out how loud the speaker is, and for
+ * the same reason lifts what is left of the far side, and anyone talking nearby, while the speaker
+ * is silent. Only has an effect with `echoCancellation`. Takes effect at once. Default YES, as the
+ * unit starts.
+ */
+@property(atomic) BOOL voiceGainControl;
+
+/**
+ * NO leaves the audio session to another part of the app: a broadcaster's own recorder holds it for
+ * its microphone, and the play-only session set here for a viewer would take that microphone away.
+ * YES again sets the session for whatever is playing or recording. Default: the config's
+ * `manageAudioSession`, which also has to be on for this to do anything.
+ */
+@property(atomic) BOOL sessionManaged;
 
 /** Switch the leveller while playing, e.g. to compare by ear. Re-enabling starts it afresh. */
 @property(atomic) BOOL levellerEnabled;

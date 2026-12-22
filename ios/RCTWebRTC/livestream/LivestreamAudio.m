@@ -5,6 +5,7 @@
 #import <os/log.h>
 
 #if TARGET_OS_IOS
+#import <AVFoundation/AVFoundation.h>
 #import "LivestreamAudioDevice.h"
 #endif
 
@@ -24,6 +25,26 @@ static BOOL LivestreamBool(NSDictionary *plist, NSString *key, BOOL fallback) {
 
 static double LivestreamPeakDb(float peak) {
     return peak > 0 ? 20 * log10f(peak) : -120.0;
+}
+
+/**
+ * Where sound comes out now. Only the loudspeaker reaches the microphone: on it a guest's echo
+ * cancellation has work to do, and leaves traces when the phone is turned right up.
+ */
+static NSString *LivestreamOutputRoute(void) {
+    AVAudioSessionPort port = AVAudioSession.sharedInstance.currentRoute.outputs.firstObject.portType;
+    if (port == nil) return @"none";
+    if ([port isEqualToString:AVAudioSessionPortBuiltInSpeaker]) return @"speaker";
+    if ([port isEqualToString:AVAudioSessionPortBuiltInReceiver]) return @"earpiece";
+    if ([port isEqualToString:AVAudioSessionPortHeadphones] || [port isEqualToString:AVAudioSessionPortUSBAudio]) {
+        return @"wired";
+    }
+    if ([port isEqualToString:AVAudioSessionPortBluetoothA2DP] ||
+        [port isEqualToString:AVAudioSessionPortBluetoothHFP] ||
+        [port isEqualToString:AVAudioSessionPortBluetoothLE]) {
+        return @"bluetooth";
+    }
+    return @"other";
 }
 
 #endif
@@ -101,6 +122,10 @@ static double LivestreamPeakDb(float peak) {
         @"installed" : @YES,
         @"playing" : @(_device.isPlaying),
         @"recording" : @(_device.isRecording),
+        @"echoCancellation" : @(_device.echoCancellation),
+        @"voiceGainControl" : @(_device.voiceGainControl),
+        @"outputRoute" : LivestreamOutputRoute(),
+        @"sessionManaged" : @((BOOL)(config.manageAudioSession && _device.sessionManaged)),
         // A BOOL, not the int && gives: JS gets true rather than 1.
         @"levellerEnabled" : @((BOOL)(config.leveller && _device.levellerEnabled)),
         @"config" : @{
@@ -113,6 +138,20 @@ static double LivestreamPeakDb(float peak) {
             @"networkResilience" : @(_networkResilience),
         },
     };
+}
+
+- (void)setEchoCancellation:(BOOL)enabled {
+    _device.echoCancellation = enabled;
+}
+
+- (void)setVoiceGainControl:(BOOL)enabled {
+    _device.voiceGainControl = enabled;
+}
+
+- (BOOL)setSessionManaged:(BOOL)managed {
+    if (!_device.config.manageAudioSession) return NO;
+    _device.sessionManaged = managed;
+    return managed;
 }
 
 - (BOOL)setLevellerEnabled:(BOOL)enabled {
@@ -143,6 +182,16 @@ static double LivestreamPeakDb(float peak) {
 
 - (NSDictionary *)state {
     return @{@"installed" : @NO};
+}
+
+- (void)setEchoCancellation:(BOOL)enabled {
+}
+
+- (void)setVoiceGainControl:(BOOL)enabled {
+}
+
+- (BOOL)setSessionManaged:(BOOL)managed {
+    return NO;
 }
 
 - (BOOL)setLevellerEnabled:(BOOL)enabled {
