@@ -7,19 +7,28 @@ import RTCRtpTransceiver from '../RTCRtpTransceiver';
 import { removeHeaderExtension, setOpusParameters, setVideoParameters } from './sdp';
 
 /**
- * Microphone constraints for a host going live, for `getUserMedia({ audio })`.
+ * Microphone constraints for going live, for `getUserMedia({ audio })`.
  *
- * Echo cancellation is off in both: it exists for calls, where the other side's voice comes out
- * of the loudspeaker, and it colours a voice that has nothing to cancel.
+ * Echo cancellation is off in `voice` and `studio`: it exists for calls, where the other side's
+ * voice comes out of the loudspeaker, and it colours a voice that has nothing to cancel.
  *
  * - `voice`: noise suppression and automatic gain control, for a host talking in a shop, a market
  *   or the street.
  * - `studio`: no processing at all, for music, or a good microphone in a quiet room.
+ * - `guest`: `voice` with echo cancellation, for someone who talks while the stream plays on their
+ *   own loudspeaker: a viewer brought on the live, a co-host. Without it the stream they hear goes
+ *   back out through their microphone. iOS captures through VoiceProcessingIO for it; Android runs
+ *   libwebrtc's software canceller, or the platform's with `audioSource: "voiceCommunication"`.
  */
-export const LIVESTREAM_HOST_AUDIO_CONSTRAINTS: Record<'voice' | 'studio', MediaTrackConstraints> = {
+export const LIVESTREAM_HOST_AUDIO_CONSTRAINTS: Record<'voice' | 'studio' | 'guest', MediaTrackConstraints> = {
     voice: {
         autoGainControl: true,
         echoCancellation: false,
+        noiseSuppression: true
+    },
+    guest: {
+        autoGainControl: true,
+        echoCancellation: true,
         noiseSuppression: true
     },
     studio: {

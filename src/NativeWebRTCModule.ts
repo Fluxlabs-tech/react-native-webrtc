@@ -37,6 +37,8 @@ export interface Spec extends TurboModule {
     // livestream/LivestreamAudio.ts.
     livestreamAudioState(): UnsafeObject;
     livestreamAudioSetLevellerEnabled(enabled: boolean): boolean;
+    // From the native build that has it: ask through livestreamAudio.sessionManaged.
+    livestreamAudioSetSessionManaged(managed: boolean): boolean;
     livestreamAudioTakeLevels(): UnsafeObject | null;
 
     // The device's network, followed while livestream sessions or the app listen. See

@@ -238,7 +238,7 @@ const publisher = new WHIPClient({ url, token, stream, video: { maxBitrateKbps: 
 publisher.start();
 ```
 
-- **Microphone**: `voice` has noise suppression and gain control; `studio` has no processing, for music or a good microphone. Echo cancellation is off in both: it is for calls, and colours a voice that has nothing to cancel. The standard `echoCancellation`, `noiseSuppression` and `autoGainControl` constraints now work on both platforms; before, iOS ignored audio constraints altogether.
+- **Microphone**: `voice` has noise suppression and gain control; `studio` has no processing, for music or a good microphone. Echo cancellation is off in both: it is for calls, and colours a voice that has nothing to cancel. `guest` is `voice` with echo cancellation, for someone who talks while the stream plays on their own loudspeaker; see [Two-way audio](#two-way-audio). The standard `echoCancellation`, `noiseSuppression` and `autoGainControl` constraints now work on both platforms; before, iOS ignored audio constraints altogether.
 - **Video**: H.264, offered alone, because servers pick codecs by their own preference rather than the offer's order. Phones encode it in hardware, so an hour-long stream does not heat the phone, and RTMP and HLS outputs carry it without transcoding. `codec: null` leaves the choice to the server.
 - **Bitrates**: starts at 1000 kbps rather than libwebrtc's 300, so the first seconds are sharp. Opus runs at 64 kbps without discontinuous transmission.
 - **Degradation**: when bandwidth or the CPU runs short, frame rate and resolution give a little each (`degradationPreference`).
@@ -258,6 +258,9 @@ livestreamAudio.isRecording;       // the microphone is live
 livestreamAudio.config;            // what it runs with
 livestreamAudio.levellerEnabled = false;  // switch while playing, to compare by ear
 livestreamAudio.takeLevels();      // iOS: the leveller's peaks since the last call
+livestreamAudio.echoCancellation;  // iOS: the microphone is, or will be, captured with echo cancellation
+livestreamAudio.outputRoute;       // iOS: 'speaker', 'earpiece', 'wired', 'bluetooth', 'other' or 'none'
+livestreamAudio.sessionManaged = false;  // iOS: leave the audio session to another recorder in the app
 ```
 
 What it changes, against libwebrtc's call audio:
@@ -269,7 +272,19 @@ What it changes, against libwebrtc's call audio:
 | Playout delay | Audio held back in step with the video from the first frame | Opt-in; see [Limitations](#limitations) |
 | Playout buffer | | Twice the platform minimum, so a late audio thread does not crackle |
 | Other apps | The session is not mixable: music in another app pauses, as for a video | Takes audio focus; mutes for a call |
-| Host microphone | Captured without voice processing, mono at 48 kHz | `MIC` source, without the platform's echo canceller and noise suppressor |
+| Host microphone | Captured without voice processing, mono at 48 kHz; through VoiceProcessingIO for a track that asks for `echoCancellation` | `MIC` source, without the platform's echo canceller and noise suppressor |
+
+#### Two-way audio
+
+Someone who talks while the stream plays on their own loudspeaker, a viewer brought on the live or a co-host, needs echo cancellation, or the stream they hear goes back out through their microphone. Ask for the microphone with `LIVESTREAM_HOST_AUDIO_CONSTRAINTS.guest`, or any constraints with `echoCancellation: true`:
+
+```ts
+const stream = await mediaDevices.getUserMedia({ audio: LIVESTREAM_HOST_AUDIO_CONSTRAINTS.guest, video: true });
+```
+
+- **iOS** captures that track through VoiceProcessingIO under `.playAndRecord` / `.videoChat`, which takes what the phone plays out of what its microphone hears. It lasts while the microphone is live: a viewer always plays through RemoteIO, and playback goes back to it when the track stops. `autoGainControl: false` turns off Apple's gain control in that unit. At full volume on the loudspeaker, short traces of the far side can still get through; `livestreamAudio.outputRoute` says whether sound is on the loudspeaker, to suggest earphones.
+- **Android** runs libwebrtc's software canceller on the track, or the platform's with `audioSource: "voiceCommunication"`.
+- **A broadcaster that records with something else**, such as an RTMP publisher, holds the iOS audio session for its own microphone. Playing a remote stream would replace it with a play-only session and silence the broadcast. Set `livestreamAudio.sessionManaged = false` before playing and back to `true` afterwards: remote audio then plays under the session as the recorder set it, and cancelling the echo is that recorder's job. It does nothing on Android, or when `manageAudioSession` is off.
 
 #### Hosts on RTMP
 
@@ -283,7 +298,7 @@ A host publishing RTMP, from OBS or a phone library, plays in a `WHEPClient` lik
 
 - **Android holds back only the video.** libwebrtc has no hook for delaying audio on Android, so with a playout delay the voice runs ahead of the picture for the first seconds of each session, until lip sync catches up at 80 ms a second. So at the top level, `playoutDelayMs` applies to iOS only. Set `livestream.android.playoutDelayMs` to accept the trade: at 500 ms, lip sync takes about 6 s, and on a network losing 5% of packets the picture freezes half as often (1.7% of the time rather than 3.4%).
 - **H.264 on Android hosts needs a Qualcomm or Exynos encoder.** libwebrtc 124 encodes H.264 in hardware only on those. On other chips, MediaTek among them, the host sends VP8 in software instead. Viewers decode H.264 in hardware on every chip, and in software when no hardware decoder is free.
-- **Two-way audio needs echo cancellation.** Livestream audio has none: with a host listening to a co-host on a loudspeaker, turn it off (`enabled: false`), or on Android use `audioSource: "voiceCommunication"`.
+- **Echo cancellation is per microphone track.** It runs only for a track asked for with `echoCancellation`; see [Two-way audio](#two-way-audio). A `voice` or `studio` host listening to a co-host on a loudspeaker sends that co-host back out.
 - **Android has no leveller metering.** DynamicsProcessing exposes none, so `takeLevels()` returns `null` there.
 - **iOS only on Apple platforms.** tvOS and macOS keep libwebrtc's own audio device.
 

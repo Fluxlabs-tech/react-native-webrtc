@@ -15,6 +15,7 @@
 #import "ScreenCapturer.h"
 #import "TrackCapturerEventsEmitter.h"
 #import "VideoCaptureController.h"
+#import "livestream/LivestreamAudio.h"
 
 /** A held remote audio track's key. Track IDs come from the remote side, so two peer connections can share one. */
 static NSString *HeldAudioKey(NSNumber *pcId, NSString *trackId) {
@@ -71,6 +72,11 @@ static BOOL StreamHasAudioTrack(RTCMediaStream *stream, NSString *trackId) {
     }
     RTCMediaConstraints *mediaConstraints = [[RTCMediaConstraints alloc] initWithMandatoryConstraints:mandatory
                                                                                   optionalConstraints:nil];
+    // libwebrtc leaves echo cancellation on iOS to the audio unit, so the constraint is the
+    // device's to honour. The latest microphone track decides: there is one microphone.
+    [self.livestreamAudio setEchoCancellation:[mandatory[@"googEchoCancellation"] isEqualToString:@"true"]];
+    // So is its gain control: on, as a call has it, unless the track asks for none.
+    [self.livestreamAudio setVoiceGainControl:![mandatory[@"googAutoGainControl"] isEqualToString:@"false"]];
     RTCAudioSource *audioSource = [self.peerConnectionFactory audioSourceWithConstraints:mediaConstraints];
 
     NSString *trackId = [[NSUUID UUID] UUIDString];

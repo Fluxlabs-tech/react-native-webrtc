@@ -9,6 +9,10 @@
     return self.livestreamAudio != nil ? [self.livestreamAudio state] : @{@"installed" : @NO};
 }
 
+- (NSNumber *)livestreamAudioSetSessionManaged:(BOOL)managed {
+    return @([self.livestreamAudio setSessionManaged:managed]);
+}
+
 - (NSNumber *)livestreamAudioSetLevellerEnabled:(BOOL)enabled {
     return @([self.livestreamAudio setLevellerEnabled:enabled]);
 }

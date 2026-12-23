@@ -1,4 +1,9 @@
-export { default as livestreamAudio, type LivestreamAudioConfig, type LivestreamAudioLevels } from './LivestreamAudio';
+export {
+    default as livestreamAudio,
+    type LivestreamAudioConfig,
+    type LivestreamAudioLevels,
+    type LivestreamOutputRoute
+} from './LivestreamAudio';
 export {
     default as livestreamNetwork,
     type LivestreamNetworkState,
