@@ -14,7 +14,7 @@ Upstream **155.0.2**, plus picture-in-picture for `RTCView` on Android. It start
 Install it under the upstream name, so imports and native project names do not change:
 
 ```sh
-yarn add react-native-webrtc@npm:@fluxlabs/react-native-webrtc@155.4.1
+yarn add react-native-webrtc@npm:@fluxlabs/react-native-webrtc@155.5.0
 ```
 
 ### Picture-in-picture
@@ -285,6 +285,8 @@ const stream = await mediaDevices.getUserMedia({ audio: LIVESTREAM_HOST_AUDIO_CO
 - **iOS** captures that track through VoiceProcessingIO under `.playAndRecord` / `.videoChat`, which takes what the phone plays out of what its microphone hears. It lasts while the microphone is live: a viewer always plays through RemoteIO, and playback goes back to it when the track stops. `autoGainControl: false` turns off Apple's gain control in that unit. At full volume on the loudspeaker, short traces of the far side can still get through; `livestreamAudio.outputRoute` says whether sound is on the loudspeaker, to suggest earphones.
 - **Android** runs libwebrtc's software canceller on the track, or the platform's with `audioSource: "voiceCommunication"`.
 - **A broadcaster that records with something else**, such as an RTMP publisher, holds the iOS audio session for its own microphone. Playing a remote stream would replace it with a play-only session and silence the broadcast. Set `livestreamAudio.sessionManaged = false` before playing and back to `true` afterwards: remote audio then plays under the session as the recorder set it, and cancelling the echo is that recorder's job. It does nothing on Android, or when `manageAudioSession` is off.
+
+Two-way audio needs a native build with 155.5.0 or later. JavaScript that reaches older builds over the air can tell which it has on iOS: on an older build `livestreamAudio.sessionManaged = false` does nothing and, with `manageAudioSession` on, still reads back `true`, and `livestreamAudio.echoCancellation` stays `false` after a `getUserMedia` that asked for it.
 
 #### Hosts on RTMP
 
